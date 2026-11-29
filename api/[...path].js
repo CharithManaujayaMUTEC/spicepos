@@ -140,9 +140,17 @@ route('DELETE', 'categories/:id', { perm: 'products.manage' }, async ({ params }
 
 // ---------- products ----------
 const PRODUCT_COLS = `p.id, p.code, p.barcode, p.name, p.name_si, p.category_id, p.unit, p.price, p.cost,
-                      p.reorder_level, p.active, p.updated_at`
+                      p.reorder_level, p.image, p.active, p.updated_at`
 route('GET', 'products', { perm: ['products.view', 'pos.sell'] }, async () =>
   (await query(`SELECT ${PRODUCT_COLS} FROM products p ORDER BY p.code`)).rows)
+
+function cleanImage(v) {
+  const s = nullable(v)
+  if (!s) return null
+  if (s.length > 400000) throw new HttpError(400, 'Image is too large (max about 300 KB)')
+  if (!/^(\/[\w./-]+|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/.test(s)) throw new HttpError(400, 'Invalid image')
+  return s
+}
 
 function productFields(b) {
   return [
@@ -155,14 +163,15 @@ function productFields(b) {
     num(b.price ?? 0, 'Price must be 0 or more'),
     num(b.cost ?? 0, 'Cost must be 0 or more'),
     num(b.reorderLevel ?? b.reorder_level ?? 0, 'Reorder level must be 0 or more'),
+    cleanImage(b.image),
   ]
 }
 route('POST', 'products', { perm: 'products.manage' }, async ({ body }) => {
   try {
     const id = uid()
     await query(
-      `INSERT INTO products (id, code, barcode, name, name_si, category_id, unit, price, cost, reorder_level)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [id, ...productFields(body)])
+      `INSERT INTO products (id, code, barcode, name, name_si, category_id, unit, price, cost, reorder_level, image)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [id, ...productFields(body)])
     return { id }
   } catch (e) { dup(e, 'A product with that code or barcode already exists') }
 })
@@ -170,7 +179,7 @@ route('PUT', 'products/:id', { perm: 'products.manage' }, async ({ params, body 
   try {
     await updateOne('products', params.id,
       `UPDATE products SET code=$2, barcode=$3, name=$4, name_si=$5, category_id=$6, unit=$7,
-              price=$8, cost=$9, reorder_level=$10, active=$11, updated_at=NOW(3)
+              price=$8, cost=$9, reorder_level=$10, image=$11, active=$12, updated_at=NOW(3)
         WHERE id=$1`,
       [params.id, ...productFields(body), body.active !== false])
     return { id: params.id }
@@ -203,9 +212,9 @@ route('POST', 'products/import', { perm: 'products.manage' }, async ({ body }) =
         }
         const f = productFields({ ...r, categoryId })
         const res = await c.query(
-          `INSERT INTO products (id, code, barcode, name, name_si, category_id, unit, price, cost, reorder_level)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-           ON DUPLICATE KEY UPDATE barcode=VALUES(barcode), name=VALUES(name), name_si=VALUES(name_si),
+          `INSERT INTO products (id, code, barcode, name, name_si, category_id, unit, price, cost, reorder_level, image)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+           ON DUPLICATE KEY UPDATE image=COALESCE(VALUES(image), image), barcode=VALUES(barcode), name=VALUES(name), name_si=VALUES(name_si),
              category_id=VALUES(category_id), unit=VALUES(unit), price=VALUES(price), cost=VALUES(cost),
              reorder_level=VALUES(reorder_level), active=1, updated_at=NOW(3)`, [uid(), ...f])
         res.affectedRows === 1 ? created++ : updated++ // MySQL: 1 = inserted, 2 = updated

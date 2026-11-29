@@ -14,7 +14,7 @@ const readUser = () => {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readUser)
   const [branchId, setBranch] = useState(localStorage.getItem('spicepos.branch'))
-  const branches = useLiveQuery(() => db.branches.toArray(), [], [])
+  const branches = useLiveQuery(async () => (await db.branches.toArray()).sort((a, b) => a.code.localeCompare(b.code)), [], [])
 
   const saveSession = useCallback((token, u) => {
     tokenStore.set(token)

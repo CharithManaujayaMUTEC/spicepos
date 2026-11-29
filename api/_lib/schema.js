@@ -1,5 +1,7 @@
 // Column additions for databases created by an earlier version: [table, column, DDL].
 export const COLUMN_MIGRATIONS = [
+  // Product picture: a static path (/products/001.svg) or an uploaded, resized data: URL.
+  ['products', 'image', 'ALTER TABLE products ADD COLUMN image MEDIUMTEXT NULL AFTER reorder_level'],
   // Cost of the product at the moment of sale, so profit stays correct after later cost changes.
   ['order_items', 'unit_cost', 'ALTER TABLE order_items ADD COLUMN unit_cost DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER unit_price'],
 ]
@@ -56,6 +58,7 @@ export const SCHEMA_STATEMENTS = [
     price          DECIMAL(12,2) NOT NULL DEFAULT 0,
     cost           DECIMAL(12,2) NOT NULL DEFAULT 0,
     reorder_level  DECIMAL(14,3) NOT NULL DEFAULT 0,
+    image          MEDIUMTEXT NULL,
     active         TINYINT(1) NOT NULL DEFAULT 1,
     updated_at     DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL,

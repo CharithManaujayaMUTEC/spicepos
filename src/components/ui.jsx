@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import Icon from './Icon.jsx'
 
 export function Modal({ title, onClose, children, wide }) {
   useEffect(() => {
@@ -11,7 +12,7 @@ export function Modal({ title, onClose, children, wide }) {
       <div className={`modal ${wide ? 'wide' : ''}`}>
         <div className="modal-head">
           <h3>{title}</h3>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
         {children}
       </div>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, getDeviceId } from '../lib/db.js'
 import { enqueue, useSyncState } from '../lib/sync.js'
@@ -6,6 +6,8 @@ import { useAuth } from '../lib/auth.jsx'
 import { money, fmtQty, round2, receiptNo } from '../lib/format.js'
 import { Modal, Field, Banner } from '../components/ui.jsx'
 import Receipt from '../components/Receipt.jsx'
+import Icon from '../components/Icon.jsx'
+import { productImg } from '../lib/img.js'
 
 const QUICK_G = [50, 100, 250, 500, 1000]
 
@@ -19,6 +21,7 @@ function QtyPicker({ product, onAdd, onClose }) {
   }
   return (
     <Modal title={product.name} onClose={onClose}>
+      <img className="picker-img" src={productImg(product)} alt="" />
       <p className="muted">{money(product.price)} per {product.unit}{product.name_si ? ` · ${product.name_si}` : ''}</p>
       {isKg && (
         <div className="quick">
@@ -55,6 +58,8 @@ export default function POS() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const searchRef = useRef(null)
+  const latest = useRef({})
+  const imgMap = useMemo(() => new Map(products.map((p) => [p.id, productImg(p)])), [products])
 
   const catName = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories])
   const visible = useMemo(() => {
@@ -86,6 +91,31 @@ export default function POS() {
     const hit = products.find((p) => p.barcode === s || p.code === s)
     if (hit) { pick(hit); setQ('') }
   }
+
+  latest.current = { products, pick, blocked: !!picker || !!receipt }
+
+  // Barcode scanners type the code very fast and press Enter. Listen on the whole page so scanning
+  // works even when the search box is not focused (the search box has its own handler).
+  useEffect(() => {
+    let buf = '', last = 0
+    const onKey = (e) => {
+      const { products: list, pick: add, blocked } = latest.current
+      const t = e.target
+      if (blocked || e.ctrlKey || e.metaKey || e.altKey) return
+      if (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return
+      const now = Date.now()
+      if (now - last > 80) buf = ''
+      last = now
+      if (e.key === 'Enter') {
+        const code = buf
+        buf = ''
+        const hit = code.length >= 2 && list.find((p) => p.barcode === code || p.code === code)
+        if (hit) { e.preventDefault(); add(hit) }
+      } else if (e.key.length === 1) buf += e.key
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const step = (l) => (l.unit === 'kg' ? 0.1 : 1)
   const bump = (idx, d) => setCart((c) => c.flatMap((l, k) => {
@@ -138,9 +168,11 @@ export default function POS() {
   return (
     <div className="pos">
       <section className="pos-left">
-        <div className="row gap">
-          <input ref={searchRef} autoFocus className="search" placeholder="Search name, code or scan barcode…"
+        <div className="searchbar">
+          <Icon name="search" size={19} />
+          <input ref={searchRef} autoFocus className="search" placeholder="Search name, code or scan a barcode…"
             value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchEnter} />
+          <span className="scan-hint"><Icon name="barcode" size={14} /> Scanner ready</span>
         </div>
         <div className="cats">
           <button className={`cat ${cat === 'all' ? 'active' : ''}`} onClick={() => setCat('all')}>
@@ -162,13 +194,15 @@ export default function POS() {
             const st = stockMap.get(p.id) ?? 0
             return (
               <button key={p.id} className="pcard" onClick={() => pick(p)}>
-                <span className="pcode">{p.code}</span>
-                <b>{p.name}</b>
-                {p.name_si && <span className="si">{p.name_si}</span>}
-                <span className="muted sm">{catName.get(p.category_id) || ' '}</span>
-                <div className="row between">
-                  <span className="price">{money(p.price)}<small>/{p.unit}</small></span>
+                <div className="pimg">
+                  <img src={productImg(p)} alt="" loading="lazy" />
+                  <span className="pcode">{p.code}</span>
                   <span className={`stock ${st <= (Number(p.reorder_level) || 0) ? 'low' : ''}`}>{fmtQty(st, p.unit)}</span>
+                </div>
+                <div className="pbody">
+                  <b>{p.name}</b>
+                  {p.name_si && <span className="si">{p.name_si}</span>}
+                  <span className="price">{money(p.price)}<small> / {p.unit}</small></span>
                 </div>
               </button>
             )
@@ -182,6 +216,7 @@ export default function POS() {
           {!cart.length && <div className="empty">Tap a product to add it</div>}
           {cart.map((l, idx) => (
             <div key={l.productId} className="cart-line">
+              <img className="thumb" src={imgMap.get(l.productId)} alt="" />
               <div className="grow">
                 <b>{l.name}</b>
                 <small className="muted">{money(l.unitPrice)} / {l.unit}</small>
@@ -192,7 +227,7 @@ export default function POS() {
                 <button onClick={() => bump(idx, 1)}>+</button>
               </div>
               <b className="line-total">{money(round2(l.qty * l.unitPrice))}</b>
-              <button className="icon-btn" onClick={() => setCart(cart.filter((_, k) => k !== idx))}>🗑</button>
+              <button className="icon-btn" onClick={() => setCart(cart.filter((_, k) => k !== idx))} aria-label="Remove"><Icon name="trash" size={17} /></button>
             </div>
           ))}
         </div>
@@ -209,8 +244,8 @@ export default function POS() {
         </div>
 
         <div className="pay-methods">
-          {[['cash', '💵 Cash'], ['card', '💳 Card'], ['qr', '▦ QR']].map(([k, label]) => (
-            <button key={k} className={`pm ${pay === k ? 'active' : ''}`} onClick={() => setPay(k)}>{label}</button>
+          {[['cash', 'Cash', 'cash'], ['card', 'Card', 'card'], ['qr', 'QR', 'qr']].map(([k, label, icon]) => (
+            <button key={k} className={`pm ${pay === k ? 'active' : ''}`} onClick={() => setPay(k)}><Icon name={icon} size={17} />{label}</button>
           ))}
         </div>
         {pay === 'cash' && (

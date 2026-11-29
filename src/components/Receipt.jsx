@@ -1,4 +1,5 @@
 import { Modal } from './ui.jsx'
+import Icon from './Icon.jsx'
 import { money, fmtQty, fmtDateTime } from '../lib/format.js'
 
 // Thermal-printer friendly receipt (58/80 mm). Printing uses the browser/OS print
@@ -38,7 +39,7 @@ export default function Receipt({ order, branch, onClose }) {
       </div>
       <div className="row gap end no-print" style={{ marginTop: 14 }}>
         <button className="btn" onClick={onClose}>Close</button>
-        <button className="btn primary" onClick={() => window.print()}>🖨 Print</button>
+        <button className="btn primary" onClick={() => window.print()}><Icon name="print" size={16} /> Print</button>
       </div>
     </Modal>
   )

@@ -14,9 +14,11 @@
     "vercel-build": "node scripts/migrate.js && node scripts/seed.js && vite build"
   },
   "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "bcryptjs": "^2.4.3",
     "dexie": "^4.0.8",
     "dexie-react-hooks": "^1.1.7",
+    "jsbarcode": "^3.12.3",
     "jsonwebtoken": "^9.0.2",
     "mysql2": "^3.11.3",
     "react": "^18.3.1",

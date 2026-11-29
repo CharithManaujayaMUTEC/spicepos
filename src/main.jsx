@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App.jsx'
 import { AuthProvider } from './lib/auth.jsx'
+import '@fontsource-variable/plus-jakarta-sans'
 import './styles.css'
 
 registerSW({ immediate: true })

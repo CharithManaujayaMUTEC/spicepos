@@ -69,8 +69,16 @@ try {
 
   if (env.SEED_PRODUCTS_FILE) {
     const n = (await query('SELECT count(*) AS n FROM products')).rows[0].n
-    if (n > 0) console.log('[seed] Products already exist - product seeding skipped.')
-    else {
+    if (n > 0) {
+      // Backfill pictures for products that have none (never overwrites an existing/uploaded image).
+      let filled = 0
+      for (const r of parseCSV(fs.readFileSync(env.SEED_PRODUCTS_FILE, 'utf8'))) {
+        if (!r.image) continue
+        const res = await query('UPDATE products SET image = $1 WHERE code = $2 AND image IS NULL', [r.image, r.code])
+        filled += res.affectedRows
+      }
+      console.log(`[seed] Products already exist - product seeding skipped (${filled} missing picture(s) filled).`)
+    } else {
       const rows = parseCSV(fs.readFileSync(env.SEED_PRODUCTS_FILE, 'utf8'))
       await tx(async (c) => {
         const cats = new Map()
@@ -85,10 +93,10 @@ try {
             categoryId = cats.get(r.category)
           }
           await c.query(
-            `INSERT INTO products (id, code, barcode, name, name_si, category_id, unit, price, cost, reorder_level)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+            `INSERT INTO products (id, code, barcode, name, name_si, category_id, unit, price, cost, reorder_level, image)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
             [uid(), r.code, r.barcode || null, r.name, r.name_si || null, categoryId, r.unit === 'pcs' ? 'pcs' : 'kg',
-             Number(r.price) || 0, Number(r.cost) || 0, Number(r.reorder_level) || 0])
+             Number(r.price) || 0, Number(r.cost) || 0, Number(r.reorder_level) || 0, r.image || null])
         }
       })
       console.log(`[seed] Imported ${rows.length} products from ${env.SEED_PRODUCTS_FILE}.`)

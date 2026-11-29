@@ -163,7 +163,7 @@ export async function syncNow() {
     if (!branch) {
       // First run for this user: learn the branches, pick the first, then continue to the full pull.
       await pull(null)
-      branch = (await db.branches.toCollection().first())?.id || null
+      branch = (await db.branches.toArray()).sort((a, b) => a.code.localeCompare(b.code))[0]?.id || null
       if (branch) localStorage.setItem('spicepos.branch', branch)
     }
     await pull(branch)
