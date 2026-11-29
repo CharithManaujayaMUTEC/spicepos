@@ -1,6 +1,6 @@
 // Local stand-in for Vercel's serverless runtime: serves the same /api handler on :3001.
 import http from 'node:http'
-import handler from '../api/[...path].js'
+import handler from '../api/index.js'
 
 const server = http.createServer(async (req, res) => {
   let raw = ''
