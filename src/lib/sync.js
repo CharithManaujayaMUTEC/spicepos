@@ -124,7 +124,16 @@ async function push() {
 
 // ---- pull (server -> local cache) ----
 export async function pull(branchId) {
-  if (!branchId) return
+  // Branches are loaded first and on their own: a user with no branch chosen yet (e.g. a fresh
+  // admin) needs the list so the app can select one, which then triggers the full pull below.
+  if (!branchId) {
+    const branches = await api.get('branches')
+    await db.transaction('rw', db.branches, async () => {
+      await db.branches.clear()
+      await db.branches.bulkPut(branches)
+    })
+    return
+  }
   const [snap, branches] = await Promise.all([api.get(`sync/pull?branch=${branchId}`), api.get('branches')])
   const pending = await db.outbox.where('status').equals('pending').toArray()
   await db.transaction('rw', [db.products, db.categories, db.stock, db.branches, db.outbox], async () => {
@@ -150,7 +159,14 @@ export async function syncNow() {
   set({ syncing: true, error: null })
   try {
     await push()
-    await pull(activeBranch())
+    let branch = activeBranch()
+    if (!branch) {
+      // First run for this user: learn the branches, pick the first, then continue to the full pull.
+      await pull(null)
+      branch = (await db.branches.toCollection().first())?.id || null
+      if (branch) localStorage.setItem('spicepos.branch', branch)
+    }
+    await pull(branch)
     set({ online: true, lastSync: new Date().toISOString() })
   } catch (e) {
     if (e instanceof NetworkError) set({ online: false })
