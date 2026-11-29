@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { db, getDeviceId } from '../lib/db.js'
 import { enqueue, useSyncState } from '../lib/sync.js'
 import { useAuth } from '../lib/auth.jsx'
@@ -57,7 +58,16 @@ export default function POS() {
   const [receipt, setReceipt] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [cartOpen, setCartOpen] = useState(false)
+  // The phone cart is a history entry, so the phone's own Back button (or swipe) closes it too.
+  const location = useLocation()
+  const navigate = useNavigate()
+  const cartOpen = !!location.state?.cart
+  const openCart = () => navigate('.', { state: { cart: true } })
+  const closeCart = () => {
+    if (!cartOpen) return
+    if ((window.history.state?.idx ?? 0) > 0) navigate(-1)
+    else navigate('.', { replace: true, state: null })
+  }
   const searchRef = useRef(null)
   const latest = useRef({})
   const imgMap = useMemo(() => new Map(products.map((p) => [p.id, productImg(p)])), [products])
@@ -157,7 +167,7 @@ export default function POS() {
       await db.orders.put(local)
       await enqueue('order.create', { ...payload, deviceId: await getDeviceId() }, branchId)
       setReceipt(local)
-      setCart([]); setTendered(''); setDiscount(''); setPay('cash'); setCartOpen(false)
+      setCart([]); setTendered(''); setDiscount(''); setPay('cash'); closeCart()
       searchRef.current?.focus()
     } catch (e) {
       setErr(e.message)
@@ -213,12 +223,17 @@ export default function POS() {
 
       <aside className={`pos-right card ${cartOpen ? 'open' : ''}`}>
         <div className="order-head">
-          <h3>Current order</h3>
+          <button className="back-btn" onClick={closeCart} aria-label="Back to products"><Icon name="back" size={20} /> Products</button>
+          <h3>Current order{cart.length > 0 && <span className="count-pill">{cart.length}</span>}</h3>
           <small className="muted only-desktop">{branch?.name}</small>
-          <button className="btn sm sheet-close" onClick={() => setCartOpen(false)}>Add more items</button>
         </div>
         <div className="cart">
-          {!cart.length && <div className="empty">Tap a product to add it</div>}
+          {!cart.length && (
+            <div className="empty">
+              Your order is empty
+              <button className="btn primary sheet-close" style={{ marginTop: 14 }} onClick={closeCart}><Icon name="leaf" size={16} /> Browse products</button>
+            </div>
+          )}
           {cart.map((l, idx) => (
             <div key={l.productId} className="cart-line">
               <img className="thumb" src={imgMap.get(l.productId)} alt="" />
@@ -267,7 +282,7 @@ export default function POS() {
       </aside>
 
       {cart.length > 0 && !cartOpen && (
-        <button className="cart-bar" onClick={() => setCartOpen(true)}>
+        <button className="cart-bar" onClick={openCart}>
           <span className="badge">{cart.length}</span> View order <b>{money(total)}</b>
         </button>
       )}

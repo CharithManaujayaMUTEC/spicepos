@@ -26,6 +26,7 @@ const P = {
   cash: 'M3 7h18v10H3zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM20 14v6h-3M14 20h.01',
   check: 'M5 12l5 5 9-10',
+  back: 'M15 18l-6-6 6-6',
   upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
   tag: 'M3 12V4h8l10 10-8 8zM7.5 8h.01',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
