@@ -49,7 +49,7 @@ export default function Products() {
   const { can, branchId } = useAuth()
   const sync = useSyncState()
   const manage = can('products.manage') && sync.online
-  const products = useLiveQuery(() => db.products.toArray(), [], [])
+  const products = useLiveQuery(() => db.products.orderBy('code').toArray(), [], [])
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
   const catName = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories])
   const [q, setQ] = useState('')

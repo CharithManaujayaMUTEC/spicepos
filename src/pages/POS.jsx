@@ -42,7 +42,7 @@ function QtyPicker({ product, onAdd, onClose }) {
 export default function POS() {
   const { user, can, branch, branchId } = useAuth()
   const sync = useSyncState()
-  const products = useLiveQuery(() => db.products.toArray(), [], [])
+  const products = useLiveQuery(() => db.products.orderBy('code').toArray(), [], [])
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
   const stock = useLiveQuery(() => db.stock.toArray(), [], [])
   const stockMap = useMemo(() => new Map(stock.map((s) => [s.product_id, Number(s.qty)])), [stock])
@@ -57,6 +57,7 @@ export default function POS() {
   const [receipt, setReceipt] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [cartOpen, setCartOpen] = useState(false)
   const searchRef = useRef(null)
   const latest = useRef({})
   const imgMap = useMemo(() => new Map(products.map((p) => [p.id, productImg(p)])), [products])
@@ -156,7 +157,7 @@ export default function POS() {
       await db.orders.put(local)
       await enqueue('order.create', { ...payload, deviceId: await getDeviceId() }, branchId)
       setReceipt(local)
-      setCart([]); setTendered(''); setDiscount(''); setPay('cash')
+      setCart([]); setTendered(''); setDiscount(''); setPay('cash'); setCartOpen(false)
       searchRef.current?.focus()
     } catch (e) {
       setErr(e.message)
@@ -210,8 +211,12 @@ export default function POS() {
         </div>
       </section>
 
-      <aside className="pos-right card">
-        <div className="order-head"><h3>Current order</h3><small className="muted">{branch?.name}</small></div>
+      <aside className={`pos-right card ${cartOpen ? 'open' : ''}`}>
+        <div className="order-head">
+          <h3>Current order</h3>
+          <small className="muted only-desktop">{branch?.name}</small>
+          <button className="btn sm sheet-close" onClick={() => setCartOpen(false)}>Add more items</button>
+        </div>
         <div className="cart">
           {!cart.length && <div className="empty">Tap a product to add it</div>}
           {cart.map((l, idx) => (
@@ -260,6 +265,12 @@ export default function POS() {
         </button>
         {!sync.online && <small className="muted center">Offline - order will be saved and synced later</small>}
       </aside>
+
+      {cart.length > 0 && !cartOpen && (
+        <button className="cart-bar" onClick={() => setCartOpen(true)}>
+          <span className="badge">{cart.length}</span> View order <b>{money(total)}</b>
+        </button>
+      )}
 
       {picker && <QtyPicker product={picker} onClose={() => setPicker(null)} onAdd={(qty) => { addQty(picker, qty); setPicker(null); searchRef.current?.focus() }} />}
       {receipt && <Receipt order={receipt} branch={branch} onClose={() => setReceipt(null)} />}

@@ -10,7 +10,7 @@ import { Modal, Field, PageHead } from '../components/ui.jsx'
 export default function Inventory() {
   const { can, branchId, branch } = useAuth()
   const sync = useSyncState()
-  const products = useLiveQuery(() => db.products.toArray(), [], [])
+  const products = useLiveQuery(() => db.products.orderBy('code').toArray(), [], [])
   const stock = useLiveQuery(() => db.stock.toArray(), [], [])
   const map = useMemo(() => new Map(stock.map((s) => [s.product_id, Number(s.qty)])), [stock])
   const [q, setQ] = useState('')

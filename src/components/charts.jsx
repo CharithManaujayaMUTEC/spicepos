@@ -99,7 +99,7 @@ export function TrendChart({ series }) {
             <path d={line} fill="none" stroke={COLORS.profit} strokeWidth="2" strokeLinejoin="round" />
             {series.map((s, i) => <circle key={i} cx={cx(i)} cy={y(s.profit)} r={hover === i ? 5 : series.length > 31 ? 0 : 3.5} fill={COLORS.profit} stroke="#fff" strokeWidth="2" />)}
             {series.map((s, i) => (
-              <rect key={i} x={m.l + step * i} y={m.t} width={step} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} onMouseMove={() => setHover(i)} />
+              <rect key={i} x={m.l + step * i} y={m.t} width={step} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} onMouseMove={() => setHover(i)} onClick={() => setHover(i)} onTouchStart={() => setHover(i)} />
             ))}
           </svg>
           {hv && (

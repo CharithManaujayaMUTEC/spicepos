@@ -1,4 +1,5 @@
-import { NavLink } from 'react-router-dom'
+import { useEffect } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/auth.jsx'
 import { useSyncState, syncNow, retryFailed, discardFailed } from '../lib/sync.js'
 import Icon from './Icon.jsx'
@@ -36,6 +37,27 @@ export default function Layout({ children }) {
   const { user, canAny, branch, branches, setBranchId, logout } = useAuth()
   const s = useSyncState()
   const items = NAV.filter((n) => canAny(...n.perm))
+  const { pathname } = useLocation()
+
+  // Keep the selected tab visible in the (scrollable) bottom navigation on phones.
+  useEffect(() => {
+    document.querySelector('.nav-item.active')?.scrollIntoView({ inline: 'center', block: 'nearest' })
+  }, [pathname])
+
+  // On narrow screens tables turn into cards; each cell needs its column title as a label.
+  useEffect(() => {
+    const label = () => document.querySelectorAll('table').forEach((t) => {
+      const heads = [...t.querySelectorAll('thead th')].map((h) => h.textContent.trim())
+      t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => {
+        const l = td.colSpan > 1 ? '' : heads[i] || ''
+        if (td.dataset.label !== l) td.dataset.label = l
+      }))
+    })
+    label()
+    const mo = new MutationObserver(() => requestAnimationFrame(label))
+    mo.observe(document.getElementById('root'), { childList: true, subtree: true })
+    return () => mo.disconnect()
+  }, [])
 
   const signOut = () => {
     if (s.pending && !confirm(`${s.pending} operation(s) are still waiting to sync. They stay saved on this device and will upload after you sign in again. Sign out anyway?`)) return
@@ -77,6 +99,7 @@ export default function Layout({ children }) {
           )}
           <div className="grow" />
           <SyncBadge />
+          <button className="avatar only-mobile" onClick={signOut} title="Sign out" aria-label="Sign out" style={{ border: 0 }}><Icon name="logout" size={16} /></button>
         </header>
 
         {!s.online && (
