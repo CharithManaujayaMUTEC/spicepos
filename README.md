@@ -1,0 +1,66 @@
+# SpicePOS
+
+Offline-first point of sale for a two-branch spice shop. React + Vite (PWA) frontend, Vercel serverless API, PostgreSQL.
+
+## How it works
+
+- **No hard-coded data.** Nothing is baked into the code; the optional seeder reads credentials from environment variables and products from a CSV. Without those, the first visit shows a setup wizard (admin account + first branch). Branches, roles, users, categories, products and stock all live in the database. Catalogue data can be loaded from a file through the UI (**Products → Import CSV**); `data/products-notebook.csv` is the 20 products from your notebook (prices `0` - fill them in).
+- **Offline mode.** Every sale and stock change is written to a local queue (IndexedDB) and applied to local stock instantly. The app pings `/api/health`; if the network drops it flips to *Offline mode* automatically and keeps selling. When the connection returns it uploads the queue in order, then refreshes the catalogue and stock. Each queued operation has a client-generated id and the server records applied ids, so a retry can never double-count a sale.
+- **Installable.** The app shell is cached by a service worker, so it opens with no network (after one online visit). Install it from the browser menu on the Android phone / desktop.
+- **Permissions.** Roles hold permission keys (`shared/permissions.js`); users get a role and optionally a single branch. Enforced on the API and used to hide UI. Manage under **Users** and **Access**.
+- **Receipts.** *Place order* opens a receipt; **Print** uses the OS print dialog (58/80 mm layout). A printer-driven RJ11 cash drawer opens when the printer prints.
+- **Barcode scanners.** They type like a keyboard: scan into the POS search box (it autofocuses); an exact barcode or product-code match is added to the order.
+
+## Finance & costs
+
+- **Expenses** page: record costs (rent, salaries, electricity…) with your own categories, per branch or *shared* across branches.
+- **Finance** page: revenue, cost of goods, gross profit, expenses and net profit, with a trend chart (revenue / costs / profit on one axis, table view available), a "where each rupee goes" split, expenses by category, most profitable products and a branch comparison.
+- Cost of goods uses each product's **cost price** (Products page), captured at the moment of sale so later cost changes don't rewrite history. Products with no cost price trigger a warning because profit would be overstated.
+- Branch-restricted users only see their own branch's figures; shared costs appear only in the all-branches view.
+- Permissions: `finance.view`, `finance.manage` (assign them to roles under **Access**).
+
+## Run locally
+
+```bash
+npm install
+cp .env.example .env        # DATABASE_URL=mysql://root:password@localhost:3306/spicepos
+npm run db:migrate          # creates tables (also auto-runs on first request)
+npm run dev                 # web on :5173, API on :3001
+```
+
+Requires MySQL 8.0.16+ (uses expression defaults and CHECK constraints). `.env` is git-ignored.
+
+## Deploy to Vercel
+
+Vercel cannot reach a MySQL running on your own PC, so deployment needs a **hosted MySQL 8** database.
+
+### 1. Create the database
+Use any MySQL 8.0.16+ host (for example Aiven, Railway, or a MySQL server on your own VPS/hosting). Create a database named `spicepos` and note the connection string `mysql://USER:PASSWORD@HOST:PORT/spicepos`. The host must accept connections from the internet (Vercel uses changing IPs).
+Hosted databases use TLS: paste the provider CA certificate into `DB_SSL_CA` (preferred), or set `DB_SSL_INSECURE=true`.
+
+### 2. Import the repo in Vercel
+Vercel -> Add New Project -> import this GitHub repo (Vite is auto-detected). The build runs `npm run vercel-build`, which automatically:
+1. creates / upgrades all tables (`scripts/migrate.js`),
+2. **runs the seeder** (`scripts/seed.js`),
+3. builds the app.
+
+### 3. Set environment variables (Project -> Settings -> Environment Variables)
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | `mysql://USER:PASSWORD@HOST:PORT/spicepos` |
+| `JWT_SECRET` | long random string |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME` | the administrator account the seeder creates |
+| `BRANCHES` | e.g. `Branch 1:B1,Branch 2:B2` |
+| `SEED_PRODUCTS_FILE` | optional, `data/products-notebook.csv` |
+| `DB_SSL_CA` or `DB_SSL_INSECURE` | TLS settings for the hosted DB |
+
+Deploy, then sign in with `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+
+The seeder is **idempotent**: it only seeds an empty database, never overwrites an existing password, and does nothing on later deploys. Change the admin password afterwards under **Users**. If the `ADMIN_*` variables are not set, the first-run setup page is shown instead.
+
+## Offline limits (by design)
+
+- Works offline: selling, stock adjustments, viewing the catalogue and local order history, reprinting receipts.
+- Needs internet: first sign-in on a device, user/role/branch/product management, voiding orders, dashboard.
+- If the server rejects a queued op (e.g. a product deleted meanwhile) it shows a red banner with Retry / Discard.
+- Stock can go negative if two branches/devices oversell before syncing; it is flagged red in Inventory.

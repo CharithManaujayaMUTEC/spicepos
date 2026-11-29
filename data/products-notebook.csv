@@ -1,0 +1,21 @@
+code,name,name_si,category,unit,price,cost,barcode,reorder_level
+001,Chilli Powder,මිරිස් කුඩු,Powders,kg,0,0,,0
+002,Chilli Flakes,කැලි මිරිස්,Powders,kg,0,0,,0
+003,Thunapaha (Curry Powder Mix),තුනපහ,Powders,kg,0,0,,0
+004,Turmeric,කහ,Powders,kg,0,0,,0
+005,Roasted Chilli,බැදපු මිරිස්,Roasted,kg,0,0,,0
+006,Roasted Thunapaha,බැදපු තුනපහ,Roasted,kg,0,0,,0
+007,Finger Millet Flour (Kurakkan),කුරක්කන් පිටි,Flour,kg,0,0,,0
+008,Urad Flour,උඳු පිටි,Flour,kg,0,0,,0
+009,Green Gram (Mung),මුං ඇට,Whole Spices & Grains,kg,0,0,,0
+010,Suwanda Powder,සුවඳ කුඩු,Powders,kg,0,0,,0
+011,Fenugreek,උළුහාල්,Whole Spices & Grains,kg,0,0,,0
+012,Fenugreek Powder,උළුහාල් කුඩු,Powders,kg,0,0,,0
+013,Mustard,අබ,Whole Spices & Grains,kg,0,0,,0
+014,Cardamom (Maduru) - CHECK NAME,කරඳමුංගු මාදුරු,Whole Spices & Grains,kg,0,0,,0
+015,Cinnamon,කුරුඳු,Whole Spices & Grains,kg,0,0,,0
+016,Cumin,සූදුරු,Whole Spices & Grains,kg,0,0,,0
+017,Mustard Powder,අබ කුඩු,Powders,kg,0,0,,0
+018,Pepper Powder,ගම්මිරිස් කුඩු,Powders,kg,0,0,,0
+019,Item 019 - CHECK NAME,සව් අල,Whole Spices & Grains,kg,0,0,,0
+020,Goraka,ගොරකා,Whole Spices & Grains,kg,0,0,,0
