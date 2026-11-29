@@ -24,6 +24,12 @@ export default defineConfig({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        // Product photos are cached the first time they are seen, so the POS shows them offline too.
+        runtimeCaching: [{
+          urlPattern: ({ url }) => url.pathname.startsWith('/products/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'product-images', expiration: { maxEntries: 300 } },
+        }],
       },
     }),
   ],

@@ -70,14 +70,23 @@ try {
   if (env.SEED_PRODUCTS_FILE) {
     const n = (await query('SELECT count(*) AS n FROM products')).rows[0].n
     if (n > 0) {
-      // Backfill pictures for products that have none (never overwrites an existing/uploaded image).
-      let filled = 0
+      // Products already exist: only fill gaps, never overwrite what the shop has changed.
+      //  - picture: set when empty or when it still points at a bundled /products/* file (uploaded photos are kept)
+      //  - price:   set only while the price is still 0 (i.e. nobody has priced the product yet)
+      let pics = 0, prices = 0
       for (const r of parseCSV(fs.readFileSync(env.SEED_PRODUCTS_FILE, 'utf8'))) {
-        if (!r.image) continue
-        const res = await query('UPDATE products SET image = $1 WHERE code = $2 AND image IS NULL', [r.image, r.code])
-        filled += res.affectedRows
+        if (r.image) {
+          const res = await query(
+            `UPDATE products SET image = $1 WHERE code = $2 AND (image IS NULL OR (image LIKE '/products/%' AND image <> $1))`,
+            [r.image, r.code])
+          pics += res.affectedRows
+        }
+        if (Number(r.price) > 0) {
+          const res = await query('UPDATE products SET price = $1 WHERE code = $2 AND price = 0', [Number(r.price), r.code])
+          prices += res.affectedRows
+        }
       }
-      console.log(`[seed] Products already exist - product seeding skipped (${filled} missing picture(s) filled).`)
+      console.log(`[seed] Products already exist - kept as is (${pics} picture(s) and ${prices} unset price(s) filled).`)
     } else {
       const rows = parseCSV(fs.readFileSync(env.SEED_PRODUCTS_FILE, 'utf8'))
       await tx(async (c) => {
