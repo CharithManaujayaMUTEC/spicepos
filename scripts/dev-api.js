@@ -13,4 +13,5 @@ const server = http.createServer(async (req, res) => {
   }
   handler(req, res)
 })
-server.listen(3001, () => console.log('API listening on http://localhost:3001'))
+const PORT = Number(process.env.API_PORT) || 3001
+server.listen(PORT, () => console.log(`API listening on http://localhost:${PORT}`))

@@ -1,5 +1,13 @@
 // Column additions for databases created by an earlier version: [table, column, DDL].
 export const COLUMN_MIGRATIONS = [
+  // Expiry: each product has a typical shelf life; each stock receipt (batch) gets its own expiry date.
+  ['products', 'shelf_life_days', 'ALTER TABLE products ADD COLUMN shelf_life_days INT NULL AFTER reorder_level'],
+  ['products', 'expiry_alert_days', 'ALTER TABLE products ADD COLUMN expiry_alert_days INT NULL AFTER shelf_life_days'],
+  // Returns / add-ons
+  ['orders', 'returned_total', 'ALTER TABLE orders ADD COLUMN returned_total DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER total'],
+  ['order_items', 'returned_qty', 'ALTER TABLE order_items ADD COLUMN returned_qty DECIMAL(14,3) NOT NULL DEFAULT 0 AFTER qty'],
+  ['order_items', 'restocked_qty', 'ALTER TABLE order_items ADD COLUMN restocked_qty DECIMAL(14,3) NOT NULL DEFAULT 0 AFTER returned_qty'],
+  ['order_items', 'added_at', 'ALTER TABLE order_items ADD COLUMN added_at DATETIME(3) NULL'],
   // Product picture: a static path (/products/001.svg) or an uploaded, resized data: URL.
   ['products', 'image', 'ALTER TABLE products ADD COLUMN image MEDIUMTEXT NULL AFTER reorder_level'],
   // Cost of the product at the moment of sale, so profit stays correct after later cost changes.
@@ -154,6 +162,77 @@ export const SCHEMA_STATEMENTS = [
     FOREIGN KEY (category_id) REFERENCES expense_categories(id),
     FOREIGN KEY (user_id) REFERENCES users(id),
     CHECK (amount > 0)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  // One row per stock receipt. Stock is sold from the batch that expires first (never from expired batches).
+  `CREATE TABLE IF NOT EXISTS stock_batches (
+    id             CHAR(36) NOT NULL PRIMARY KEY DEFAULT (UUID()),
+    branch_id      CHAR(36) NOT NULL,
+    product_id     CHAR(36) NOT NULL,
+    batch_no       VARCHAR(60) NULL,
+    supplier       VARCHAR(120) NULL,
+    qty_received   DECIMAL(14,3) NOT NULL,
+    qty_remaining  DECIMAL(14,3) NOT NULL,
+    unit_cost      DECIMAL(12,2) NULL,
+    received_date  DATE NOT NULL,
+    expiry_date    DATE NULL,
+    note           VARCHAR(255) NULL,
+    created_by     CHAR(36) NULL,
+    created_at     DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    INDEX batches_product_idx (branch_id, product_id, expiry_date),
+    INDEX batches_expiry_idx (branch_id, expiry_date),
+    FOREIGN KEY (branch_id) REFERENCES branches(id),
+    FOREIGN KEY (product_id) REFERENCES products(id),
+    FOREIGN KEY (created_by) REFERENCES users(id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  // Which batch(es) each sold line came from, so returns/voids put stock back where it belongs.
+  `CREATE TABLE IF NOT EXISTS sale_allocations (
+    id             CHAR(36) NOT NULL PRIMARY KEY DEFAULT (UUID()),
+    order_item_id  CHAR(36) NOT NULL,
+    batch_id       CHAR(36) NOT NULL,
+    qty            DECIMAL(14,3) NOT NULL,
+    restored_qty   DECIMAL(14,3) NOT NULL DEFAULT 0,
+    INDEX alloc_item_idx (order_item_id),
+    FOREIGN KEY (order_item_id) REFERENCES order_items(id) ON DELETE CASCADE,
+    FOREIGN KEY (batch_id) REFERENCES stock_batches(id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  // Timeline of what happened to an order after it was billed (items added later, returns/refunds).
+  `CREATE TABLE IF NOT EXISTS order_events (
+    id          CHAR(36) NOT NULL PRIMARY KEY DEFAULT (UUID()),
+    order_id    CHAR(36) NOT NULL,
+    type        VARCHAR(12) NOT NULL,
+    amount      DECIMAL(12,2) NOT NULL,
+    method      VARCHAR(8) NULL,
+    tendered    DECIMAL(12,2) NULL,
+    change_due  DECIMAL(12,2) NULL,
+    reason      VARCHAR(255) NULL,
+    user_id     CHAR(36) NULL,
+    details     JSON NULL,
+    created_at  DATETIME(3) NOT NULL,
+    INDEX order_events_idx (order_id, created_at),
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  // Append-only activity log. No foreign keys on purpose: entries must survive whatever they describe.
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id          CHAR(36) NOT NULL PRIMARY KEY DEFAULT (UUID()),
+    created_at  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    user_id     CHAR(36) NULL,
+    user_name   VARCHAR(150) NULL,
+    branch_id   CHAR(36) NULL,
+    action      VARCHAR(60) NOT NULL,
+    entity      VARCHAR(40) NULL,
+    entity_id   VARCHAR(64) NULL,
+    summary     VARCHAR(500) NOT NULL,
+    details     JSON NULL,
+    ip          VARCHAR(64) NULL,
+    INDEX audit_created_idx (created_at),
+    INDEX audit_action_idx (action, created_at),
+    INDEX audit_user_idx (user_id, created_at),
+    INDEX audit_branch_idx (branch_id, created_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 
   // Idempotency log: every offline operation carries a client-generated id so

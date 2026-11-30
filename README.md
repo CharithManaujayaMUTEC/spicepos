@@ -78,3 +78,13 @@ The seeder is **idempotent**: it only seeds an empty database, never overwrites 
 ## Image credits
 
 Product photos in `public/products/*.jpg` are from [Wikimedia Commons](https://commons.wikimedia.org/) under Creative Commons licences (CC0 or CC BY-SA 2.0 / 3.0 / 4.0), resized to 640x480. Per-image title, author, licence and source link: [`data/image-credits.csv`](data/image-credits.csv). CC BY-SA requires keeping this attribution if you redistribute the images. Product 019 uses a generated illustration. Other illustrations: `scripts/gen-art.mjs`.
+
+## Holding, add-ons, returns, expiry and the activity log
+
+- **Hold orders** (POS): park the current cart (optionally named) and serve someone else; resume or delete it from *Held orders*. Held orders live on the device that parked them. Holding/resuming is recorded in the activity log.
+- **Add items to a billed order**: Orders -> open an order -> *Add items*. The POS opens in add-on mode; only the new items are charged, the order total grows and the order history shows an "items added" entry. Needs the  permission. Works offline.
+- **Returns**: Orders -> open an order -> *Return items*. Pick the quantity per line (grams for weighed items), choose the refund method and whether the goods go back to stock (untick for damaged goods). The refund is pro-rated for any order discount; Dashboard and Finance show revenue net of refunds. Needs . Works offline.
+- **Batches & expiry**: every stock receipt (Inventory -> *Receive stock*) is a batch with its own expiry date. Each product has a *shelf life (days)* that pre-fills the expiry date, and a *warn before expiry (days)* window (default 30). Sales always take the batch that expires first and never from expired batches; expired stock is excluded from the POS stock count and can be written off per batch.
+- **Expiry alarm**: a bell in the top bar (red = expired, amber = close to expiring), a banner/strip, "Exp in 12d" chips on POS cards, and a *Batches & expiry* tab in Inventory. All computed from the local cache, so it works offline.
+- **Activity log** (Admin -> Activity, ): append-only record of sign-ins (including failed attempts), billing, add-ons, returns, voids, stock receipts/adjustments/write-offs, holds, product/user/role/branch/expense changes. Filter by date, user, type, branch; search; export CSV. Nothing in the app can edit or delete log entries.
+- Starting shelf lives and warning windows in  are typical-value assumptions (e.g. ground spices 6-12 months, whole spices 2 years) - adjust them to what your suppliers state.

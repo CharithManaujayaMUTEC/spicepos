@@ -1,21 +1,21 @@
-code,name,name_si,category,unit,price,cost,barcode,reorder_level,image
-001,Chilli Powder,මිරිස් කුඩු,Powders,kg,2200,0,,0,/products/001.jpg
-002,Chilli Flakes,කැලි මිරිස්,Powders,kg,2400,0,,0,/products/002.jpg
-003,Thunapaha (Curry Powder Mix),තුනපහ,Powders,kg,1800,0,,0,/products/003.jpg
-004,Turmeric,කහ,Powders,kg,3000,0,,0,/products/004.jpg
-005,Roasted Chilli,බැදපු මිරිස්,Roasted,kg,2400,0,,0,/products/005.jpg
-006,Roasted Thunapaha,බැදපු තුනපහ,Roasted,kg,2000,0,,0,/products/006.jpg
-007,Finger Millet Flour (Kurakkan),කුරක්කන් පිටි,Flour,kg,800,0,,0,/products/007.jpg
-008,Urad Flour,උඳු පිටි,Flour,kg,1200,0,,0,/products/008.jpg
-009,Green Gram (Mung),මුං ඇට,Whole Spices & Grains,kg,900,0,,0,/products/009.jpg
-010,Suwanda Powder,සුවඳ කුඩු,Powders,kg,3200,0,,0,/products/010.jpg
-011,Fenugreek,උළුහාල්,Whole Spices & Grains,kg,700,0,,0,/products/011.jpg
-012,Fenugreek Powder,උළුහාල් කුඩු,Powders,kg,900,0,,0,/products/012.jpg
-013,Mustard,අබ,Whole Spices & Grains,kg,900,0,,0,/products/013.jpg
-014,Cardamom (Maduru) - CHECK NAME,කරඳමුංගු මාදුරු,Whole Spices & Grains,kg,0,0,,0,/products/014.jpg
-015,Cinnamon,කුරුඳු,Whole Spices & Grains,kg,5500,0,,0,/products/015.jpg
-016,Cumin,සූදුරු,Whole Spices & Grains,kg,3500,0,,0,/products/016.jpg
-017,Mustard Powder,අබ කුඩු,Powders,kg,1100,0,,0,/products/017.jpg
-018,Pepper Powder,ගම්මිරිස් කුඩු,Powders,kg,4000,0,,0,/products/018.jpg
-019,Item 019 - CHECK NAME,සව් අල,Whole Spices & Grains,kg,0,0,,0,/products/019.svg
-020,Goraka,ගොරකා,Whole Spices & Grains,kg,1600,0,,0,/products/020.jpg
+code,name,name_si,category,unit,price,cost,barcode,reorder_level,image,shelf_life_days,expiry_alert_days
+001,Chilli Powder,මිරිස් කුඩු,Powders,kg,2200,0,,0,/products/001.jpg,365,30
+002,Chilli Flakes,කැලි මිරිස්,Powders,kg,2400,0,,0,/products/002.jpg,365,30
+003,Thunapaha (Curry Powder Mix),තුනපහ,Powders,kg,1800,0,,0,/products/003.jpg,270,30
+004,Turmeric,කහ,Powders,kg,3000,0,,0,/products/004.jpg,365,30
+005,Roasted Chilli,බැදපු මිරිස්,Roasted,kg,2400,0,,0,/products/005.jpg,180,21
+006,Roasted Thunapaha,බැදපු තුනපහ,Roasted,kg,2000,0,,0,/products/006.jpg,180,21
+007,Finger Millet Flour (Kurakkan),කුරක්කන් පිටි,Flour,kg,800,0,,0,/products/007.jpg,120,21
+008,Urad Flour,උඳු පිටි,Flour,kg,1200,0,,0,/products/008.jpg,120,21
+009,Green Gram (Mung),මුං ඇට,Whole Spices & Grains,kg,900,0,,0,/products/009.jpg,730,45
+010,Suwanda Powder,සුවඳ කුඩු,Powders,kg,3200,0,,0,/products/010.jpg,270,30
+011,Fenugreek,උළුහාල්,Whole Spices & Grains,kg,700,0,,0,/products/011.jpg,730,45
+012,Fenugreek Powder,උළුහාල් කුඩු,Powders,kg,900,0,,0,/products/012.jpg,270,30
+013,Mustard,අබ,Whole Spices & Grains,kg,900,0,,0,/products/013.jpg,730,45
+014,Cardamom (Maduru) - CHECK NAME,කරඳමුංගු මාදුරු,Whole Spices & Grains,kg,0,0,,0,/products/014.jpg,730,45
+015,Cinnamon,කුරුඳු,Whole Spices & Grains,kg,5500,0,,0,/products/015.jpg,730,45
+016,Cumin,සූදුරු,Whole Spices & Grains,kg,3500,0,,0,/products/016.jpg,730,45
+017,Mustard Powder,අබ කුඩු,Powders,kg,1100,0,,0,/products/017.jpg,365,30
+018,Pepper Powder,ගම්මිරිස් කුඩු,Powders,kg,4000,0,,0,/products/018.jpg,365,30
+019,Item 019 - CHECK NAME,සව් අල,Whole Spices & Grains,kg,0,0,,0,/products/019.svg,365,30
+020,Goraka,ගොරකා,Whole Spices & Grains,kg,1600,0,,0,/products/020.jpg,365,30

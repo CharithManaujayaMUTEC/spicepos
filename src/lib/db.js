@@ -16,6 +16,12 @@ db.version(1).stores({
   meta: 'key',
 })
 
+// v2: stock batches (expiry) and orders parked on hold at this device.
+db.version(2).stores({
+  batches: 'id, product_id',
+  held: 'id, branchId',
+})
+
 export async function getMeta(key, fallback = null) {
   const row = await db.meta.get(key)
   return row ? row.value : fallback

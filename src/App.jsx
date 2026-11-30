@@ -14,6 +14,7 @@ import Branches from './pages/Branches.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import Finance from './pages/Finance.jsx'
 import Expenses from './pages/Expenses.jsx'
+import Logs from './pages/Logs.jsx'
 
 function Guard({ perm, children }) {
   const { canAny } = useAuth()
@@ -54,6 +55,7 @@ export default function App() {
         <Route path="/inventory" element={<Guard perm="inventory.view"><Inventory /></Guard>} />
         <Route path="/finance" element={<Guard perm="finance.view"><Finance /></Guard>} />
         <Route path="/expenses" element={<Guard perm={['finance.view', 'finance.manage']}><Expenses /></Guard>} />
+        <Route path="/logs" element={<Guard perm="logs.view"><Logs /></Guard>} />
         <Route path="/users" element={<Guard perm={['users.view', 'users.manage']}><Users /></Guard>} />
         <Route path="/roles" element={<Guard perm="roles.manage"><Roles /></Guard>} />
         <Route path="/branches" element={<Guard perm="branches.manage"><Branches /></Guard>} />

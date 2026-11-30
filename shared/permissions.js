@@ -14,6 +14,8 @@ export const PERMISSION_GROUPS = [
       ['orders.view', 'View orders of own branch'],
       ['orders.view_all', 'View orders of all branches'],
       ['orders.void', 'Void completed orders'],
+      ['orders.amend', 'Add items to an order after it was billed'],
+      ['orders.return', 'Return items / refund an order'],
     ],
   },
   {
@@ -42,6 +44,10 @@ export const PERMISSION_GROUPS = [
   {
     group: 'Access management',
     items: [['roles.manage', 'Create roles and edit their permissions']],
+  },
+  {
+    group: 'Activity log',
+    items: [['logs.view', 'View the activity log (who did what, when)']],
   },
   {
     group: 'Administration',

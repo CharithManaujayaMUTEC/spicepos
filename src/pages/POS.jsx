@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { db, getDeviceId } from '../lib/db.js'
-import { enqueue, useSyncState } from '../lib/sync.js'
+import { enqueue, useSyncState, logEvent } from '../lib/sync.js'
+import { useExpiry } from '../lib/expiry.js'
+import { localAmend } from '../lib/orderLocal.js'
 import { useAuth } from '../lib/auth.jsx'
 import { money, fmtQty, round2, receiptNo } from '../lib/format.js'
 import { Modal, Field, Banner } from '../components/ui.jsx'
@@ -40,6 +42,42 @@ function QtyPicker({ product, onAdd, onClose }) {
   )
 }
 
+function HoldDialog({ count, onClose, onHold }) {
+  const [label, setLabel] = useState('')
+  return (
+    <Modal title="Hold this order" onClose={onClose}>
+      <p className="muted" style={{ marginTop: 0 }}>Park the {count} item{count > 1 ? 's' : ''} while you serve someone else. Resume it any time from <b>Held orders</b> (stored on this device).</p>
+      <form onSubmit={(e) => { e.preventDefault(); onHold(label.trim()) }}>
+        <Field label="Name for this order (optional)"><input autoFocus placeholder="e.g. Customer in blue shirt" value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
+        <div className="row gap end"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary"><Icon name="pause" size={15} /> Hold order</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+function HeldList({ held, onClose, onResume, onDelete }) {
+  return (
+    <Modal title="Held orders" onClose={onClose}>
+      {!held.length && <div className="empty">No orders on hold.</div>}
+      <ul className="list">
+        {held.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((h) => {
+          const t = round2(h.cart.reduce((x, l) => x + round2(l.qty * l.unitPrice), 0))
+          return (
+            <li key={h.id}>
+              <div className="grow">
+                <b>{h.label}</b>
+                <small className="muted" style={{ display: 'block' }}>{h.cart.length} item{h.cart.length > 1 ? 's' : ''} · {money(t)} · {new Date(h.createdAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</small>
+              </div>
+              <button className="btn sm primary" onClick={() => onResume(h)}>Resume</button>
+              <button className="icon-btn" onClick={() => onDelete(h)} aria-label="Delete"><Icon name="trash" size={16} /></button>
+            </li>
+          )
+        })}
+      </ul>
+    </Modal>
+  )
+}
+
 export default function POS() {
   const { user, can, branch, branchId } = useAuth()
   const sync = useSyncState()
@@ -58,6 +96,10 @@ export default function POS() {
   const [receipt, setReceipt] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [holdOpen, setHoldOpen] = useState(false)
+  const [heldOpen, setHeldOpen] = useState(false)
+  const [notice, setNotice] = useState('')
+  const exp = useExpiry()
   // The phone cart is a history entry, so the phone's own Back button (or swipe) closes it too.
   const location = useLocation()
   const navigate = useNavigate()
@@ -68,6 +110,9 @@ export default function POS() {
     if ((window.history.state?.idx ?? 0) > 0) navigate(-1)
     else navigate('.', { replace: true, state: null })
   }
+  // "Add items to a billed order": the Orders page opens the POS with the order to extend.
+  const [amend, setAmend] = useState(() => location.state?.amend || null)
+  const held = useLiveQuery(() => db.held.where('branchId').equals(branchId || '').toArray(), [branchId], [])
   const searchRef = useRef(null)
   const latest = useRef({})
   const imgMap = useMemo(() => new Map(products.map((p) => [p.id, productImg(p)])), [products])
@@ -84,12 +129,17 @@ export default function POS() {
     setCart((c) => {
       const i = c.findIndex((l) => l.productId === p.id)
       if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: round2000(l.qty + qty) } : l))
-      return [...c, { productId: p.id, name: p.name, unit: p.unit, qty, unitPrice: Number(p.price) }]
+      return [...c, { id: crypto.randomUUID(), productId: p.id, name: p.name, unit: p.unit, qty, unitPrice: Number(p.price) }]
     })
   }
   const round2000 = (n) => Math.round(n * 1000) / 1000
 
   function pick(p) {
+    const ex = exp.byProduct.get(p.id)
+    if (ex?.expiredQty > 0 && (stockMap.get(p.id) ?? 0) - ex.expiredQty <= 0) {
+      setNotice(`${p.name}: all remaining stock has expired and cannot be sold. Write it off in Inventory.`)
+      return
+    }
     if (p.unit === 'pcs') addQty(p, 1)
     else setPicker(p)
   }
@@ -135,9 +185,41 @@ export default function POS() {
     return n > 0 ? [{ ...l, qty: n }] : []
   }))
 
+  const autoLabel = () => `Hold ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+  async function saveHold(label) {
+    const rec = { id: crypto.randomUUID(), branchId, label: label || autoLabel(), createdAt: new Date().toISOString(), cart, discount, pay }
+    await db.held.put(rec)
+    const t = round2(cart.reduce((x, l) => x + round2(l.qty * l.unitPrice), 0))
+    logEvent('order.hold', `Put an order on hold "${rec.label}" (${cart.length} item${cart.length > 1 ? 's' : ''}, ${money(t)})`, { items: cart.map((l) => `${l.name} x ${l.qty}${l.unit}`) })
+    return rec
+  }
+  async function holdCurrent(label) {
+    if (!cart.length) return
+    const rec = await saveHold(label)
+    setCart([]); setTendered(''); setDiscount(''); setPay('cash'); setHoldOpen(false); closeCart()
+    setNotice(`Order held as "${rec.label}". Find it under Held orders.`)
+    searchRef.current?.focus()
+  }
+  async function resume(h) {
+    if (cart.length) {
+      if (!confirm('Your current order has items. Put it on hold and open the held order?')) return
+      await saveHold()
+    }
+    setCart(h.cart); setDiscount(h.discount || ''); setPay(h.pay || 'cash'); setTendered('')
+    await db.held.delete(h.id)
+    logEvent('order.resume', `Resumed held order "${h.label}"`, null)
+    setHeldOpen(false)
+    if (window.matchMedia('(max-width: 900px)').matches) openCart()
+  }
+  async function dropHeld(h) {
+    if (!confirm(`Delete held order "${h.label}"? Its items are discarded.`)) return
+    await db.held.delete(h.id)
+    logEvent('order.hold_delete', `Deleted held order "${h.label}"`, null)
+  }
+
   const subtotal = round2(cart.reduce((s, l) => s + round2(l.qty * l.unitPrice), 0))
   const disc = Math.min(Math.max(0, Number(discount) || 0), subtotal)
-  const total = round2(subtotal - disc)
+  const total = amend ? subtotal : round2(subtotal - disc)
   const paid = pay === 'cash' && tendered !== '' ? Number(tendered) : total
   const change = pay === 'cash' ? round2(Math.max(0, paid - total)) : 0
   const short = pay === 'cash' && tendered !== '' && paid < total
@@ -149,6 +231,23 @@ export default function POS() {
     if (!branch) return setErr('No branch selected')
     setBusy(true)
     try {
+      if (amend) {
+        const items = cart.map((l) => ({ ...l }))
+        const added = round2(items.reduce((x, l) => x + round2(l.qty * l.unitPrice), 0))
+        const aPaid = pay === 'cash' && tendered !== '' ? Number(tendered) : added
+        if (pay === 'cash' && tendered !== '' && aPaid < added) { setBusy(false); return setErr('Amount received is less than the amount due') }
+        const createdAt = new Date().toISOString()
+        const payload = { orderId: amend.id, createdAt, paymentMethod: pay, tendered: pay === 'cash' ? aPaid : null, items }
+        await localAmend(amend.id, items, { method: pay, tendered: payload.tendered, userName: user.fullName })
+        await enqueue('order.amend', payload, branchId)
+        setReceipt({
+          __amend: true, title: 'Added items', receipt_no: amend.receipt_no, created_at: createdAt, cashier: user.fullName, status: 'completed',
+          subtotal: added, discount: 0, total: added, payment_method: pay, tendered: payload.tendered, change_due: pay === 'cash' ? round2(Math.max(0, aPaid - added)) : null,
+          items: items.map((l) => ({ name: l.name, unit: l.unit, qty: l.qty, unit_price: l.unitPrice, line_total: round2(l.qty * l.unitPrice) })),
+        })
+        setCart([]); setTendered(''); setPay('cash'); setAmend(null); closeCart()
+        return
+      }
       const id = crypto.randomUUID()
       const createdAt = new Date().toISOString()
       const payload = {
@@ -162,7 +261,8 @@ export default function POS() {
         subtotal, discount: disc, total, payment_method: pay, tendered: payload.tendered,
         change_due: pay === 'cash' ? change : null, created_at: createdAt, cashier: user.fullName,
         item_count: cart.length, synced: false,
-        items: cart.map((l) => ({ product_id: l.productId, name: l.name, unit: l.unit, qty: l.qty, unit_price: l.unitPrice, line_total: round2(l.qty * l.unitPrice) })),
+        returned_total: 0, events: [],
+        items: cart.map((l) => ({ id: l.id, product_id: l.productId, name: l.name, unit: l.unit, qty: l.qty, returned_qty: 0, restocked_qty: 0, unit_price: l.unitPrice, line_total: round2(l.qty * l.unitPrice) })),
       }
       await db.orders.put(local)
       await enqueue('order.create', { ...payload, deviceId: await getDeviceId() }, branchId)
@@ -179,6 +279,19 @@ export default function POS() {
   return (
     <div className="pos">
       <section className="pos-left">
+        {amend && (
+          <div className="banner info" style={{ margin: 0 }}>
+            <Icon name="receipt" size={18} />
+            <span>Adding items to billed order <b>{amend.receipt_no}</b>. Only the new items are charged now.</span>
+            <button className="btn sm ghost" onClick={() => { setAmend(null); setCart([]) }}>Cancel</button>
+          </div>
+        )}
+        {notice && (
+          <div className="banner warn" style={{ margin: 0 }}>
+            <span>{notice}</span>
+            <button className="btn sm ghost" onClick={() => setNotice('')}>OK</button>
+          </div>
+        )}
         <div className="searchbar">
           <Icon name="search" size={19} />
           <input ref={searchRef} autoFocus className="search" placeholder="Search name, code or scan a barcode…"
@@ -202,13 +315,17 @@ export default function POS() {
         )}
         <div className="grid-products">
           {visible.map((p) => {
-            const st = stockMap.get(p.id) ?? 0
+            const ex = exp.byProduct.get(p.id)
+            const st = (stockMap.get(p.id) ?? 0) - (ex?.expiredQty || 0)
+            const allExpired = ex?.expiredQty > 0 && st <= 0
             return (
               <button key={p.id} className="pcard" onClick={() => pick(p)}>
                 <div className="pimg">
                   <img src={productImg(p)} alt="" loading="lazy" />
                   <span className="pcode">{p.code}</span>
                   <span className={`stock ${st <= (Number(p.reorder_level) || 0) ? 'low' : ''}`}>{fmtQty(st, p.unit)}</span>
+                  {allExpired && <span className="exp-chip bad">Expired</span>}
+                  {!allExpired && ex?.nextState === 'soon' && <span className="exp-chip">Exp in {ex.nextDays === 0 ? 'today' : `${ex.nextDays}d`}</span>}
                 </div>
                 <div className="pbody">
                   <b>{p.name}</b>
@@ -227,6 +344,13 @@ export default function POS() {
           <h3>Current order{cart.length > 0 && <span className="count-pill">{cart.length}</span>}</h3>
           <small className="muted only-desktop">{branch?.name}</small>
         </div>
+        {!amend && (
+          <div className="hold-row">
+            <button className="btn sm" disabled={!cart.length} onClick={() => setHoldOpen(true)}><Icon name="pause" size={14} /> Hold order</button>
+            <button className="btn sm" onClick={() => setHeldOpen(true)}>Held orders{held.length > 0 && <span className="count-pill">{held.length}</span>}</button>
+          </div>
+        )}
+        {amend && <div className="amend-note">Adding to <b>{amend.receipt_no}</b></div>}
         <div className="cart">
           {!cart.length && (
             <div className="empty">
@@ -235,7 +359,7 @@ export default function POS() {
             </div>
           )}
           {cart.map((l, idx) => (
-            <div key={l.productId} className="cart-line">
+            <div key={l.id || l.productId} className="cart-line">
               <img className="thumb" src={imgMap.get(l.productId)} alt="" />
               <div className="grow">
                 <b>{l.name}</b>
@@ -254,7 +378,7 @@ export default function POS() {
 
         <div className="totals">
           <div className="row between"><span>Subtotal</span><span>{money(subtotal)}</span></div>
-          {can('pos.discount') && (
+          {can('pos.discount') && !amend && (
             <div className="row between">
               <span>Discount (Rs)</span>
               <input className="mini" type="number" min="0" value={discount} onChange={(e) => setDiscount(e.target.value)} />
@@ -276,7 +400,7 @@ export default function POS() {
         )}
         {err && <Banner kind="bad">{err}</Banner>}
         <button className="btn primary block lg" disabled={!cart.length || busy} onClick={placeOrder}>
-          Place order · {money(total)}
+          {amend ? `Add to order · ${money(total)}` : `Place order · ${money(total)}`}
         </button>
         {!sync.online && <small className="muted center">Offline - order will be saved and synced later</small>}
       </aside>
@@ -288,7 +412,9 @@ export default function POS() {
       )}
 
       {picker && <QtyPicker product={picker} onClose={() => setPicker(null)} onAdd={(qty) => { addQty(picker, qty); setPicker(null); searchRef.current?.focus() }} />}
-      {receipt && <Receipt order={receipt} branch={branch} onClose={() => setReceipt(null)} />}
+      {receipt && <Receipt order={receipt} branch={branch} onClose={() => { const wasAmend = receipt.__amend; setReceipt(null); if (wasAmend) navigate('/orders') }} />}
+      {holdOpen && <HoldDialog count={cart.length} onClose={() => setHoldOpen(false)} onHold={holdCurrent} />}
+      {heldOpen && <HeldList held={held} onClose={() => setHeldOpen(false)} onResume={resume} onDelete={dropHeld} />}
     </div>
   )
 }

@@ -73,7 +73,7 @@ try {
       // Products already exist: only fill gaps, never overwrite what the shop has changed.
       //  - picture: set when empty or when it still points at a bundled /products/* file (uploaded photos are kept)
       //  - price:   set only while the price is still 0 (i.e. nobody has priced the product yet)
-      let pics = 0, prices = 0
+      let pics = 0, prices = 0, shelf = 0
       for (const r of parseCSV(fs.readFileSync(env.SEED_PRODUCTS_FILE, 'utf8'))) {
         if (r.image) {
           const res = await query(
@@ -81,12 +81,20 @@ try {
             [r.image, r.code])
           pics += res.affectedRows
         }
+        // shelf life / alert window: only where nobody has set them yet
+        if (Number(r.shelf_life_days) > 0) {
+          const res = await query('UPDATE products SET shelf_life_days = $1 WHERE code = $2 AND shelf_life_days IS NULL', [Number(r.shelf_life_days), r.code])
+          shelf += res.affectedRows
+        }
+        if (r.expiry_alert_days !== '' && r.expiry_alert_days != null) {
+          await query('UPDATE products SET expiry_alert_days = $1 WHERE code = $2 AND expiry_alert_days IS NULL', [Number(r.expiry_alert_days), r.code])
+        }
         if (Number(r.price) > 0) {
           const res = await query('UPDATE products SET price = $1 WHERE code = $2 AND price = 0', [Number(r.price), r.code])
           prices += res.affectedRows
         }
       }
-      console.log(`[seed] Products already exist - kept as is (${pics} picture(s) and ${prices} unset price(s) filled).`)
+      console.log(`[seed] Products already exist - kept as is (${pics} picture(s), ${prices} unset price(s), ${shelf} shelf life(s) filled).`)
     } else {
       const rows = parseCSV(fs.readFileSync(env.SEED_PRODUCTS_FILE, 'utf8'))
       await tx(async (c) => {
@@ -102,10 +110,11 @@ try {
             categoryId = cats.get(r.category)
           }
           await c.query(
-            `INSERT INTO products (id, code, barcode, name, name_si, category_id, unit, price, cost, reorder_level, image)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+            `INSERT INTO products (id, code, barcode, name, name_si, category_id, unit, price, cost, reorder_level, image, shelf_life_days, expiry_alert_days)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
             [uid(), r.code, r.barcode || null, r.name, r.name_si || null, categoryId, r.unit === 'pcs' ? 'pcs' : 'kg',
-             Number(r.price) || 0, Number(r.cost) || 0, Number(r.reorder_level) || 0, r.image || null])
+             Number(r.price) || 0, Number(r.cost) || 0, Number(r.reorder_level) || 0, r.image || null,
+             Number(r.shelf_life_days) || null, r.expiry_alert_days === '' || r.expiry_alert_days == null ? null : Number(r.expiry_alert_days)])
         }
       })
       console.log(`[seed] Imported ${rows.length} products from ${env.SEED_PRODUCTS_FILE}.`)

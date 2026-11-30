@@ -62,17 +62,64 @@ async function bumpLocalStock(productId, delta) {
 }
 
 function opStockEffects(op) {
-  if (op.type === 'order.create') return op.payload.items.map((i) => [i.productId, -i.qty])
-  if (op.type === 'stock.adjust') return [[op.payload.productId, op.payload.delta]]
+  const p = op.payload
+  if (op.type === 'order.create' || op.type === 'order.amend') return p.items.map((i) => [i.productId, -i.qty])
+  if (op.type === 'order.return') return p.restock === false ? [] : p.items.map((i) => [i.productId, i.qty])
+  if (op.type === 'stock.adjust') return [[p.productId, p.delta]]
+  if (op.type === 'stock.receive') return [[p.productId, p.qty]]
   return []
 }
+
+const slToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
+
+// Keep the local batch list roughly in step with queued operations so expiry alerts stay right offline.
+// (The server is the truth: the next pull replaces all of this.)
+async function applyLocalBatches(op) {
+  const p = op.payload
+  if (op.type === 'stock.receive') {
+    await db.batches.put({
+      id: p.id, product_id: p.productId, batch_no: p.batchNo || null, supplier: p.supplier || null, qty_received: p.qty, qty_remaining: p.qty,
+      received_date: p.receivedDate || slToday(), expiry_date: p.expiryDate || null,
+    })
+  } else if (op.type === 'stock.adjust' && p.delta < 0) {
+    let left = -p.delta
+    const rows = (await db.batches.where('product_id').equals(p.productId).toArray()).filter((b) => (p.batchId ? b.id === p.batchId : true))
+    rows.sort((a, b) => (a.expiry_date || '9999').localeCompare(b.expiry_date || '9999'))
+    for (const b of rows) {
+      if (left <= 0) break
+      const take = Math.min(left, Number(b.qty_remaining))
+      left -= take
+      const rest = Math.round((Number(b.qty_remaining) - take) * 1000) / 1000
+      if (rest > 0) await db.batches.update(b.id, { qty_remaining: rest }); else await db.batches.delete(b.id)
+    }
+  } else if (op.type === 'order.create' || op.type === 'order.amend') {
+    const today = slToday()
+    for (const i of p.items) {
+      let left = i.qty
+      const rows = (await db.batches.where('product_id').equals(i.productId).toArray()).filter((b) => !b.expiry_date || b.expiry_date >= today)
+      rows.sort((a, b) => (a.expiry_date || '9999').localeCompare(b.expiry_date || '9999'))
+      for (const b of rows) {
+        if (left <= 0) break
+        const take = Math.min(left, Number(b.qty_remaining))
+        left -= take
+        const rest = Math.round((Number(b.qty_remaining) - take) * 1000) / 1000
+        if (rest > 0) await db.batches.update(b.id, { qty_remaining: rest }); else await db.batches.delete(b.id)
+      }
+    }
+  }
+}
+
+// Activity that only exists on this device (hold / resume / print) is queued like any other operation.
+export const logEvent = (action, summary, details) =>
+  enqueue('log.event', { action, summary, details: details || null }, activeBranch())
 
 // ---- queue API used by the UI ----
 export async function enqueue(type, payload, branchId) {
   const op = { opId: crypto.randomUUID(), type, payload, branchId, createdAt: new Date().toISOString(), status: 'pending', error: null }
-  await db.transaction('rw', db.outbox, db.stock, async () => {
+  await db.transaction('rw', db.outbox, db.stock, db.batches, async () => {
     await db.outbox.add(op)
     for (const [pid, delta] of opStockEffects(op)) await bumpLocalStock(pid, delta)
+    await applyLocalBatches(op)
   })
   await refreshCounts()
   if (state.online) syncNow()
@@ -116,6 +163,7 @@ async function push() {
         } else {
           await db.outbox.update(op.seq, { status: 'failed', error: r.error })
           if (op.type === 'order.create') await db.orders.update(op.payload.id, { syncError: r.error })
+          if (op.type === 'order.amend' || op.type === 'order.return') await db.orders.update(op.payload.orderId, { syncError: r.error })
         }
       }
     }
@@ -136,7 +184,7 @@ export async function pull(branchId) {
   }
   const [snap, branches] = await Promise.all([api.get(`sync/pull?branch=${branchId}`), api.get('branches')])
   const pending = await db.outbox.where('status').equals('pending').toArray()
-  await db.transaction('rw', [db.products, db.categories, db.stock, db.branches, db.outbox], async () => {
+  await db.transaction('rw', [db.products, db.categories, db.stock, db.branches, db.outbox, db.batches], async () => {
     await db.products.clear()
     await db.products.bulkPut(snap.products)
     await db.categories.clear()
@@ -145,9 +193,13 @@ export async function pull(branchId) {
     await db.branches.bulkPut(branches)
     await db.stock.clear()
     await db.stock.bulkPut(snap.stock.map((s) => ({ product_id: s.product_id, qty: Number(s.qty) })))
-    // Server stock does not yet include queued ops - layer them back on top.
-    for (const op of pending.filter((o) => o.branchId === branchId))
+    await db.batches.clear()
+    await db.batches.bulkPut((snap.batches || []).map((b) => ({ ...b, qty_remaining: Number(b.qty_remaining), qty_received: Number(b.qty_received) })))
+    // Server data does not yet include queued ops - layer them back on top.
+    for (const op of pending.filter((o) => o.branchId === branchId)) {
       for (const [pid, delta] of opStockEffects(op)) await bumpLocalStock(pid, delta)
+      await applyLocalBatches(op)
+    }
   })
   await setMeta('lastPull', snap.serverTime)
 }

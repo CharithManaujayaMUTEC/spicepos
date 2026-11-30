@@ -7,20 +7,20 @@ import { money, fmtQty, fmtDateTime } from '../lib/format.js'
 // A printer-driven cash drawer (RJ11) opens automatically when the printer prints.
 export default function Receipt({ order, branch, onClose }) {
   return (
-    <Modal title="Receipt" onClose={onClose}>
+    <Modal title={order.title || 'Receipt'} onClose={onClose}>
       <div className="receipt-print">
         <div className="r-center"><b className="r-title">SpicePOS</b></div>
         <div className="r-center">{branch?.name}</div>
         {branch?.address && <div className="r-center">{branch.address}</div>}
         {branch?.phone && <div className="r-center">{branch.phone}</div>}
         <hr />
-        <div>No: {order.receipt_no}</div>
+        <div>No: {order.receipt_no}{order.__amend ? ' (add-on)' : ''}</div>
         <div>{fmtDateTime(order.created_at)}</div>
         {order.cashier && <div>Cashier: {order.cashier}</div>}
         <hr />
         {order.items.map((i, k) => (
           <div key={k} className="r-line">
-            <div>{i.name}</div>
+            <div>{i.name}{Number(i.returned_qty) > 0 ? ` (returned ${fmtQty(i.returned_qty, i.unit)})` : ''}</div>
             <div className="r-row">
               <span>{fmtQty(i.qty, i.unit)} × {Number(i.unit_price ?? i.unitPrice).toFixed(2)}</span>
               <span>{Number(i.line_total ?? i.lineTotal).toFixed(2)}</span>
@@ -31,6 +31,8 @@ export default function Receipt({ order, branch, onClose }) {
         <div className="r-row"><span>Subtotal</span><span>{Number(order.subtotal).toFixed(2)}</span></div>
         {Number(order.discount) > 0 && <div className="r-row"><span>Discount</span><span>-{Number(order.discount).toFixed(2)}</span></div>}
         <div className="r-row r-total"><span>TOTAL</span><span>{money(order.total)}</span></div>
+        {Number(order.returned_total) > 0 && <div className="r-row"><span>Refunded</span><span>-{Number(order.returned_total).toFixed(2)}</span></div>}
+        {Number(order.returned_total) > 0 && <div className="r-row r-total"><span>NET</span><span>{money(Number(order.total) - Number(order.returned_total))}</span></div>}
         <div className="r-row"><span>Paid ({order.payment_method})</span><span>{Number(order.tendered ?? order.total).toFixed(2)}</span></div>
         {order.change_due != null && <div className="r-row"><span>Change</span><span>{Number(order.change_due).toFixed(2)}</span></div>}
         {order.status === 'void' && <div className="r-center"><b>*** VOID ***</b></div>}

@@ -10,7 +10,7 @@ import Icon from '../components/Icon.jsx'
 import BarcodeLabels from '../components/BarcodeLabels.jsx'
 import { productImg, fileToDataUrl } from '../lib/img.js'
 
-const EMPTY = { code: '', barcode: '', name: '', nameSi: '', categoryId: '', unit: 'kg', price: '', cost: '', reorderLevel: '', image: '' }
+const EMPTY = { code: '', barcode: '', name: '', nameSi: '', categoryId: '', unit: 'kg', price: '', cost: '', reorderLevel: '', image: '', shelfLifeDays: '', expiryAlertDays: '' }
 
 // EAN-13 with the "20" in-store prefix and a valid check digit (for products without a printed barcode).
 function genEan13() {
@@ -127,7 +127,7 @@ export default function Products() {
                   {can('products.manage') && <>
                     <button className="btn sm" disabled={!manage} onClick={() => setEdit({
                       id: p.id, code: p.code, barcode: p.barcode || '', name: p.name, nameSi: p.name_si || '',
-                      categoryId: p.category_id || '', unit: p.unit, price: p.price, cost: p.cost, reorderLevel: p.reorder_level, image: p.image || '',
+                      categoryId: p.category_id || '', unit: p.unit, price: p.price, cost: p.cost, reorderLevel: p.reorder_level, image: p.image || '', shelfLifeDays: p.shelf_life_days ?? '', expiryAlertDays: p.expiry_alert_days ?? '',
                     })}>Edit</button>{' '}
                     <button className="btn sm danger" disabled={!manage} onClick={() => remove(p)}>Remove</button>
                   </>}
@@ -211,6 +211,14 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
           <Field label={`Price per ${f.unit} (Rs)`}><input required type="number" min="0" step="0.01" value={f.price} onChange={up('price')} /></Field>
           <Field label={`Cost per ${f.unit} (Rs)`}><input type="number" min="0" step="0.01" value={f.cost} onChange={up('cost')} /></Field>
           <Field label="Low-stock level"><input type="number" min="0" step="0.001" value={f.reorderLevel} onChange={up('reorderLevel')} /></Field>
+        </div>
+        <div className="grid2">
+          <Field label="Shelf life (days)" hint="How long this product normally lasts. New stock gets this as its default expiry.">
+            <input type="number" min="1" step="1" inputMode="numeric" placeholder="e.g. 365" value={f.shelfLifeDays} onChange={up('shelfLifeDays')} />
+          </Field>
+          <Field label="Warn before expiry (days)" hint="Alert when a batch has this many days left. Empty = 30.">
+            <input type="number" min="0" step="1" inputMode="numeric" placeholder="30" value={f.expiryAlertDays} onChange={up('expiryAlertDays')} />
+          </Field>
         </div>
         {err && <Banner kind="bad">{err}</Banner>}
         <div className="row gap end"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary">Save</button></div>

@@ -3,6 +3,8 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/auth.jsx'
 import { useSyncState, syncNow, retryFailed, discardFailed } from '../lib/sync.js'
 import Icon from './Icon.jsx'
+import { ExpiryBell, ExpiryBanner } from './ExpiryBell.jsx'
+import { api } from '../lib/api.js'
 
 const NAV = [
   { to: '/pos', label: 'POS', icon: 'cart', perm: ['pos.sell'] },
@@ -15,6 +17,7 @@ const NAV = [
   { to: '/users', label: 'Users', icon: 'users', perm: ['users.view', 'users.manage'], group: 'Admin' },
   { to: '/roles', label: 'Access', icon: 'shield', perm: ['roles.manage'], group: 'Admin' },
   { to: '/branches', label: 'Branches', icon: 'store', perm: ['branches.manage'], group: 'Admin' },
+  { to: '/logs', label: 'Activity', icon: 'log', perm: ['logs.view'], group: 'Admin' },
 ]
 
 function SyncBadge() {
@@ -61,6 +64,7 @@ export default function Layout({ children }) {
 
   const signOut = () => {
     if (s.pending && !confirm(`${s.pending} operation(s) are still waiting to sync. They stay saved on this device and will upload after you sign in again. Sign out anyway?`)) return
+    api.post('auth/logout').catch(() => {}) // best effort: records the sign-out in the activity log when online
     logout()
   }
 
@@ -98,6 +102,7 @@ export default function Layout({ children }) {
             </select>
           )}
           <div className="grow" />
+          {canAny('inventory.view', 'pos.sell') && <ExpiryBell />}
           <SyncBadge />
           <button className="avatar only-mobile" onClick={signOut} title="Sign out" aria-label="Sign out" style={{ border: 0 }}><Icon name="logout" size={16} /></button>
         </header>
@@ -115,6 +120,7 @@ export default function Layout({ children }) {
           </div>
         )}
         {s.error && <div className="banner bad no-print">{s.error}</div>}
+        {canAny('inventory.view', 'pos.sell') && <ExpiryBanner />}
 
         <main className="content">{children}</main>
       </div>

@@ -33,5 +33,5 @@ export default defineConfig({
       },
     }),
   ],
-  server: { port: 5173, proxy: { '/api': 'http://localhost:3001' } },
+  server: { port: 5173, proxy: { '/api': process.env.API_URL || 'http://localhost:3001' } },
 })
