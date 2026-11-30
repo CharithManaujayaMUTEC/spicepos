@@ -4,6 +4,7 @@ import { useSyncState } from '../lib/sync.js'
 import { useAuth } from '../lib/auth.jsx'
 import { money, toInputDate } from '../lib/format.js'
 import { Modal, Field, PageHead, Banner } from '../components/ui.jsx'
+import RecurringTab from '../components/Recurring.jsx'
 
 const monthStart = () => toInputDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
 
@@ -20,6 +21,7 @@ export default function Expenses() {
   const [catOpen, setCatOpen] = useState(false)
   const [err, setErr] = useState('')
   const [q, setQ] = useState('')
+  const [tab, setTab] = useState('entries')
   const scopeAll = allBranches && !user.branchId
 
   const load = () => {
@@ -53,23 +55,25 @@ export default function Expenses() {
       </PageHead>
       {!sync.online && <Banner kind="warn">Expenses need an internet connection.</Banner>}
       {err && <Banner kind="bad">{err}</Banner>}
-      <div className="card table-wrap">
+      <div className="tabs"><button className={tab === 'entries' ? 'active' : ''} onClick={() => setTab('entries')}>Entries</button><button className={tab === 'recurring' ? 'active' : ''} onClick={() => setTab('recurring')}>Monthly recurring</button></div>
+      {tab === 'recurring' && sync.online && <RecurringTab cats={cats} onChanged={load} />}
+      {tab === 'entries' && <div className="card table-wrap">
         <table>
           <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Branch</th><th>Recorded by</th><th className="r">Amount</th><th /></tr></thead>
           <tbody>
             {shown.map((r) => (
               <tr key={r.id}>
-                <td>{r.expense_date}</td><td><span className="pill">{r.category}</span></td><td>{r.description}</td>
+                <td>{r.expense_date}</td><td><span className="pill">{r.category}</span></td><td>{r.description}{r.recurring_id && <span className="pill" style={{ marginLeft: 6 }}>monthly</span>}</td>
                 <td>{r.branch_code || 'Shared'}</td><td>{r.recorded_by || '—'}</td><td className="r"><b>{money(r.amount)}</b></td>
                 <td className="r nowrap">{can('finance.manage') && <>
                   <button className="btn sm" disabled={!manage} onClick={() => setEdit({ id: r.id, expenseDate: r.expense_date, categoryId: r.category_id, description: r.description, amount: r.amount, branchId: r.branch_id || '' })}>Edit</button>{' '}
-                  <button className="btn sm danger" disabled={!manage} onClick={() => remove(r)}>Delete</button></>}</td>
+                  {!r.recurring_id && <button className="btn sm danger" disabled={!manage} onClick={() => remove(r)}>Delete</button>}</>}</td>
               </tr>
             ))}
             {!shown.length && <tr><td colSpan="7" className="empty">No expenses in this range</td></tr>}
           </tbody>
         </table>
-      </div>
+      </div>}
       {edit && <ExpenseForm initial={edit} cats={cats} branches={branches} locked={!!user.branchId} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load() }} onManageCats={() => setCatOpen(true)} />}
       {catOpen && <Categories cats={cats} onClose={() => setCatOpen(false)} onChanged={load} />}
     </>

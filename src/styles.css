@@ -418,3 +418,9 @@ tbody tr { transition: background .12s; } tbody tr:hover { background: #fbf8f0; 
 @media (max-width: 900px) { .page-head > .row > input[type=search] { flex: 1 1 100%; } }
 .drawer-reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
 .drawer-reasons .btn { justify-content: center; }
+
+.rec-list { display: grid; gap: 12px; margin-top: 12px; } .rec.off { opacity: .65; }
+.rec-amt { text-align: right; } .rec-amt b { display: block; font-size: 20px; font-weight: 800; }
+@media (max-width: 700px) { .rec-amt { text-align: left; } .rec .btn.sm { flex: 1 1 auto; } }
+.hw-box { margin: 4px 0 12px; padding: 10px 12px; border-radius: 14px; background: var(--brand-50); }
+@media (max-width: 700px) { .receipt-actions .btn { flex: 1 1 45%; justify-content: center; } .receipt-actions .btn.soft { flex-basis: 100%; order: -1; } }

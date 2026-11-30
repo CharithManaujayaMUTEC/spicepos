@@ -5,7 +5,8 @@ import {
 } from './_lib/auth.js'
 import { applyOp, changeStock } from './_lib/ops.js'
 import { audit, rs, clientIp } from './_lib/audit.js'
-import { restoreToBatches } from './_lib/batches.js'
+import { restoreToBatches, slToday } from './_lib/batches.js'
+import { materializeRecurring, loadRecurring, reapplyRates } from './_lib/recurring.js'
 import { shiftTotals, pausedSeconds, closeShift } from './_lib/shifts.js'
 import { ALL_PERMISSIONS } from '../shared/permissions.js'
 
@@ -618,8 +619,9 @@ route('DELETE', 'expense-categories/:id', { perm: 'finance.manage' }, async ({ p
 })
 
 route('GET', 'expenses', { perm: ['finance.view', 'finance.manage'] }, async ({ user, query: q }) => {
+  await materializeRecurring()
   const { rows } = await query(
-    `SELECT e.id, e.branch_id, b.code AS branch_code, e.category_id, c.name AS category, e.description, e.amount,
+    `SELECT e.id, e.branch_id, b.code AS branch_code, e.category_id, c.name AS category, e.description, e.amount, e.recurring_id,
             DATE_FORMAT(e.expense_date, '%Y-%m-%d') AS expense_date, u.full_name AS recorded_by
        FROM expenses e JOIN expense_categories c ON c.id = e.category_id
        LEFT JOIN branches b ON b.id = e.branch_id LEFT JOIN users u ON u.id = e.user_id
@@ -667,13 +669,85 @@ route('PUT', 'expenses/:id', { perm: 'finance.manage' }, async ({ user, params, 
 })
 route('DELETE', 'expenses/:id', { perm: 'finance.manage' }, async ({ user, params }) => {
   await ownExpense(user, params.id)
-  const old = (await query('SELECT description, amount FROM expenses WHERE id=$1', [params.id])).rows[0]
+  const old = (await query('SELECT description, amount, recurring_id FROM expenses WHERE id=$1', [params.id])).rows[0]
+  if (old?.recurring_id) throw new HttpError(400, 'This entry comes from a recurring cost. Change or stop the recurring cost instead of deleting a month.')
   await query('DELETE FROM expenses WHERE id=$1', [params.id])
   await log(user, { action: 'finance.expense_delete', entity: 'expense', entityId: params.id, summary: `Deleted expense ${rs(old?.amount)} - ${old?.description || ''}` })
   return { ok: true }
 })
 
+// ---------- recurring costs (monthly rent etc.) ----------
+const recurringFields = (user, b) => {
+  const branchId = user.branchId || nullable(b.branchId)
+  if (branchId) requireBranchAccess(user, branchId)
+  const day = Number(b.dayOfMonth)
+  if (!Number.isInteger(day) || day < 1 || day > 28) throw new HttpError(400, 'Day of the month must be between 1 and 28')
+  return { branchId, categoryId: need(b.categoryId, 'Category is required'), description: need(b.description, 'Description is required'), day }
+}
+const rateAmount = (v) => { const n = Number(v); if (!(n > 0)) throw new HttpError(400, 'Amount must be greater than 0'); return Math.round(n * 100) / 100 }
+async function ownRecurring(user, id) {
+  const r = (await query('SELECT id, branch_id, description FROM recurring_expenses WHERE id = $1', [id])).rows[0]
+  if (!r) throw new HttpError(404, 'Recurring cost not found')
+  if (user.branchId && r.branch_id !== user.branchId) throw new HttpError(403, 'Not allowed for this branch')
+  return r
+}
+route('GET', 'recurring', { perm: ['finance.view', 'finance.manage'] }, async ({ user }) => {
+  await materializeRecurring()
+  const where = user.branchId ? 'r.branch_id = $1' : '1 = 1'
+  return loadRecurring(where, user.branchId ? [user.branchId] : [])
+})
+route('POST', 'recurring', { perm: 'finance.manage' }, async ({ user, body }) => {
+  const f = recurringFields(user, body)
+  const start = needDate(body.startDate, 'Start date is required')
+  const amount = rateAmount(body.amount)
+  const id = uid()
+  try {
+    await query(`INSERT INTO recurring_expenses (id, branch_id, category_id, description, day_of_month, start_date, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [id, f.branchId, f.categoryId, f.description, f.day, start, user.id])
+    await query('INSERT INTO recurring_rates (id, recurring_id, amount, effective_from) VALUES ($1,$2,$3,$4)', [uid(), id, amount, start])
+  } catch (e) { dup(e, 'Conflict') }
+  await materializeRecurring(true)
+  await log(user, { action: 'finance.recurring_create', entity: 'recurring', entityId: id, branchId: f.branchId, summary: `Added monthly cost "${f.description}" ${rs(amount)} from ${start}`, details: { day: f.day, amount, start } })
+  return { id }
+})
+route('PUT', 'recurring/:id', { perm: 'finance.manage' }, async ({ user, params, body }) => {
+  const old = await ownRecurring(user, params.id)
+  const f = recurringFields(user, body)
+  const end = body.endDate ? needDate(body.endDate) : null
+  try {
+    await query('UPDATE recurring_expenses SET branch_id=$2, category_id=$3, description=$4, day_of_month=$5, end_date=$6, active=$7 WHERE id=$1',
+      [params.id, f.branchId, f.categoryId, f.description, f.day, end, body.active === false ? 0 : 1])
+  } catch (e) { dup(e, 'Conflict') }
+  await reapplyRates(params.id, `${slToday().slice(0, 7)}-01`)
+  await materializeRecurring(true)
+  await log(user, { action: 'finance.recurring_update', entity: 'recurring', entityId: params.id, branchId: f.branchId, summary: `${body.active === false ? 'Stopped' : 'Edited'} monthly cost "${f.description}"`, details: { was: old.description, endDate: end } })
+  return { id: params.id }
+})
+// A new amount (e.g. the landlord raises the rent) that applies from a month onward; earlier months keep the old amount.
+route('POST', 'recurring/:id/rates', { perm: 'finance.manage' }, async ({ user, params, body }) => {
+  const r = await ownRecurring(user, params.id)
+  const amount = rateAmount(body.amount)
+  const from = needDate(body.effectiveFrom, 'Effective date is required')
+  await query('INSERT INTO recurring_rates (id, recurring_id, amount, effective_from) VALUES ($1,$2,$3,$4) ON DUPLICATE KEY UPDATE amount = VALUES(amount)', [uid(), params.id, amount, from])
+  await reapplyRates(params.id, from)
+  await materializeRecurring(true)
+  await log(user, { action: 'finance.recurring_rate', entity: 'recurring', entityId: params.id, branchId: r.branch_id, summary: `"${r.description}" is now ${rs(amount)} per month from ${from}`, details: { amount, from } })
+  return { ok: true }
+})
+route('DELETE', 'recurring/:id/rates/:rateId', { perm: 'finance.manage' }, async ({ user, params }) => {
+  const r = await ownRecurring(user, params.id)
+  const count = (await query('SELECT count(*) AS n FROM recurring_rates WHERE recurring_id = $1', [params.id])).rows[0].n
+  if (count <= 1) throw new HttpError(400, 'A recurring cost needs at least one amount')
+  const rate = (await query("SELECT DATE_FORMAT(effective_from, '%Y-%m-%d') AS d FROM recurring_rates WHERE id = $1 AND recurring_id = $2", [params.rateId, params.id])).rows[0]
+  if (!rate) throw new HttpError(404, 'Amount not found')
+  await query('DELETE FROM recurring_rates WHERE id = $1', [params.rateId])
+  await reapplyRates(params.id, rate.d)
+  await log(user, { action: 'finance.recurring_rate', entity: 'recurring', entityId: params.id, branchId: r.branch_id, summary: `Removed an amount change (from ${rate.d}) of "${r.description}"` })
+  return { ok: true }
+})
+
 route('GET', 'finance/summary', { perm: 'finance.view' }, async ({ user, query: q }) => {
+  await materializeRecurring()
   const branchId = scopeBranch(user, q.branch)
   const from = new Date(q.from), to = new Date(q.to)
   if (isNaN(from) || isNaN(to)) throw new HttpError(400, 'from and to are required')
@@ -688,7 +762,7 @@ route('GET', 'finance/summary', { perm: 'finance.view' }, async ({ user, query: 
   const op = [branchId, from, to]
   const ep = [branchId, fromDate, toDate]
 
-  const [rev, revSeries, cogsSeries, expSeries, expCat, saleBranch, cogsBranch, expBranch, prod, noCost] = await Promise.all([
+  const [rev, revSeries, cogsSeries, expSeries, expCat, saleBranch, cogsBranch, expBranch, prod, noCost, recPaid, recItems] = await Promise.all([
     query(`SELECT count(*) AS orders, COALESCE(sum(o.total - o.returned_total),0) AS revenue, COALESCE(sum(o.discount),0) AS discount, COALESCE(sum(o.returned_total),0) AS refunds FROM orders o WHERE ${OW}`, op),
     query(`SELECT ${salePeriod} AS period, sum(o.total - o.returned_total) AS v FROM orders o WHERE ${OW} GROUP BY period`, op),
     query(`SELECT ${salePeriod} AS period, sum((i.qty - i.restocked_qty) * i.unit_cost) AS v FROM order_items i JOIN orders o ON o.id=i.order_id WHERE ${OW} GROUP BY period`, op),
@@ -701,6 +775,8 @@ route('GET', 'finance/summary', { perm: 'finance.view' }, async ({ user, query: 
              FROM order_items i JOIN orders o ON o.id=i.order_id WHERE ${OW}
             GROUP BY i.product_id, i.name, i.unit ORDER BY (sum((i.qty - i.returned_qty) * i.unit_price) - sum((i.qty - i.restocked_qty) * i.unit_cost)) DESC LIMIT 10`, op),
     query(`SELECT count(DISTINCT i.product_id) AS n FROM order_items i JOIN orders o ON o.id=i.order_id WHERE ${OW} AND i.unit_cost = 0`, op),
+    query(`SELECT COALESCE(sum(e.amount),0) AS v FROM expenses e WHERE ${EW} AND e.recurring_id IS NOT NULL`, ep),
+    loadRecurring('r.active = 1 AND ($1::uuid IS NULL OR r.branch_id = $1)', [branchId]),
   ])
 
   const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100
@@ -731,9 +807,13 @@ route('GET', 'finance/summary', { perm: 'finance.view' }, async ({ user, query: 
   return {
     totals: {
       orders: rev.rows[0].orders, revenue, discount: r2(rev.rows[0].discount), refunds: r2(rev.rows[0].refunds), cogs,
-      grossProfit: r2(revenue - cogs), expenses, netProfit: r2(revenue - cogs - expenses),
+      grossProfit: r2(revenue - cogs), expenses, recurringExpenses: r2(recPaid.rows[0].v), netProfit: r2(revenue - cogs - expenses),
     },
     series,
+    recurring: {
+      monthlyTotal: r2(recItems.reduce((s, i) => s + i.current_amount, 0)),
+      items: recItems.map((i) => ({ id: i.id, description: i.description, category: i.category, branch_code: i.branch_code, amount: i.current_amount, day: i.day_of_month, next_due: i.next_due })),
+    },
     expensesByCategory: expCat.rows.map((c) => ({ name: c.name, amount: r2(c.amount), entries: c.entries })),
     byBranch,
     topProducts: prod.rows.map((p) => ({

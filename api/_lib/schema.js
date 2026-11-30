@@ -14,6 +14,8 @@ export const COLUMN_MIGRATIONS = [
   // Shifts: every sale / refund is tied to the cashier shift it happened in.
   ['orders', 'shift_id', 'ALTER TABLE orders ADD COLUMN shift_id CHAR(36) NULL;; ALTER TABLE orders ADD INDEX orders_shift_idx (shift_id)'],
   ['order_events', 'shift_id', 'ALTER TABLE order_events ADD COLUMN shift_id CHAR(36) NULL;; ALTER TABLE order_events ADD INDEX order_events_shift_idx (shift_id)'],
+  // Recurring costs (rent...): generated monthly into expenses, one row per month.
+  ['expenses', 'recurring_id', 'ALTER TABLE expenses ADD COLUMN recurring_id CHAR(36) NULL;; ALTER TABLE expenses ADD COLUMN rec_period CHAR(7) NULL;; ALTER TABLE expenses ADD UNIQUE INDEX expenses_recurring_uq (recurring_id, rec_period)'],
   ['order_items', 'unit_cost', 'ALTER TABLE order_items ADD COLUMN unit_cost DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER unit_price'],
 ]
 
@@ -164,6 +166,33 @@ export const SCHEMA_STATEMENTS = [
     FOREIGN KEY (branch_id) REFERENCES branches(id),
     FOREIGN KEY (category_id) REFERENCES expense_categories(id),
     FOREIGN KEY (user_id) REFERENCES users(id),
+    CHECK (amount > 0)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  // Monthly recurring cost (rent, internet...) and its amount over time: each rate applies from its effective date.
+  `CREATE TABLE IF NOT EXISTS recurring_expenses (
+    id           CHAR(36) NOT NULL PRIMARY KEY DEFAULT (UUID()),
+    branch_id    CHAR(36) NULL,
+    category_id  CHAR(36) NOT NULL,
+    description  VARCHAR(255) NOT NULL,
+    day_of_month TINYINT NOT NULL DEFAULT 1,
+    start_date   DATE NOT NULL,
+    end_date     DATE NULL,
+    active       TINYINT(1) NOT NULL DEFAULT 1,
+    created_by   CHAR(36) NULL,
+    created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    FOREIGN KEY (branch_id) REFERENCES branches(id),
+    FOREIGN KEY (category_id) REFERENCES expense_categories(id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  `CREATE TABLE IF NOT EXISTS recurring_rates (
+    id             CHAR(36) NOT NULL PRIMARY KEY DEFAULT (UUID()),
+    recurring_id   CHAR(36) NOT NULL,
+    amount         DECIMAL(12,2) NOT NULL,
+    effective_from DATE NOT NULL,
+    created_at     DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    UNIQUE KEY recurring_rate_uq (recurring_id, effective_from),
+    FOREIGN KEY (recurring_id) REFERENCES recurring_expenses(id) ON DELETE CASCADE,
     CHECK (amount > 0)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 

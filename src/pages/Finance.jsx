@@ -75,7 +75,7 @@ export default function Finance() {
           <div className="stats">
             <Kpi label="Revenue" value={money(t.revenue)} sub={`${t.orders} orders · discounts ${money(t.discount)}`} />
             <Kpi label="Gross profit" value={money(t.grossProfit)} sub={`${pct(t.grossProfit, t.revenue)} margin · after cost of goods ${money(t.cogs)}`} />
-            <Kpi label="Operating expenses" value={money(t.expenses)} sub={`${pct(t.expenses, t.revenue)} of revenue`} />
+            <Kpi label="Operating expenses" value={money(t.expenses)} sub={`${pct(t.expenses, t.revenue)} of revenue${t.recurringExpenses > 0 ? ` · ${money(t.recurringExpenses)} recurring` : ''}`} />
             <Kpi label="Net profit" tone={t.netProfit < 0 ? 'bad' : ''} value={`${t.netProfit < 0 ? '▼ ' : '▲ '}${money(t.netProfit)}`} sub={`${pct(t.netProfit, t.revenue)} net margin`} />
           </div>
 
@@ -95,6 +95,19 @@ export default function Finance() {
               <HBars rows={data.expensesByCategory} sub={(r) => `${r.entries} entr${r.entries === 1 ? 'y' : 'ies'}`} />
             </div>
           </div>
+
+          {data.recurring.items.length > 0 && (
+            <div className="card pad" style={{ marginTop: 14 }}>
+              <div className="row between wrap"><h3 style={{ margin: 0 }}>Monthly recurring costs</h3><b>{money(data.recurring.monthlyTotal)} <small className="muted">per month</small></b></div>
+              <p className="muted sm">Fixed costs posted automatically every month at their current amount (rent, internet…). Change them under <Link to="/expenses">Expenses → Monthly recurring</Link>.</p>
+              <div className="table-wrap"><table>
+                <thead><tr><th>Cost</th><th>Category</th><th>Branch</th><th>Day</th><th className="r">Current amount</th><th>Next charge</th></tr></thead>
+                <tbody>{data.recurring.items.map((r) => (
+                  <tr key={r.id}><td>{r.description}</td><td><span className="pill">{r.category}</span></td><td>{r.branch_code || 'Shared'}</td><td>{r.day}</td><td className="r"><b>{money(r.amount)}</b></td><td>{r.next_due || '—'}</td></tr>
+                ))}</tbody>
+              </table></div>
+            </div>
+          )}
 
           <div className="dash-grid" style={{ marginTop: 14 }}>
             <div className="card pad">

@@ -3,7 +3,7 @@ import { api } from '../lib/api.js'
 import { syncNow, useSyncState } from '../lib/sync.js'
 import { useAuth } from '../lib/auth.jsx'
 import {
-  useMyShift, openShiftOp, pauseShiftOp, resumeShiftOp, cashOp, closeShiftOp, kickDrawer, duration, workedSeconds, pausedFor,
+  useMyShift, openShiftOp, pauseShiftOp, resumeShiftOp, cashOp, closeShiftOp, duration, workedSeconds, pausedFor,
 } from '../lib/shift.js'
 import { money, fmtDateTime } from '../lib/format.js'
 import { Modal, Field, Banner } from './ui.jsx'
@@ -58,33 +58,6 @@ export function ShiftReport({ shift, branchName, onClose }) {
         <button className="btn" onClick={onClose}>Close</button>
         <button className="btn primary" onClick={() => window.print()}><Icon name="print" size={16} /> Print</button>
       </div>
-    </Modal>
-  )
-}
-
-// ---------- open the cash drawer (no sale) ----------
-export function DrawerDialog({ onClose }) {
-  const { user, branch, branchId } = useAuth()
-  const { shift } = useMyShift()
-  const [reason, setReason] = useState('')
-  const [err, setErr] = useState('')
-  const go = async () => {
-    if (!reason.trim()) return setErr('Say why the drawer is being opened')
-    await cashOp(branchId, shift?.id, 'drawer', null, reason.trim())
-    kickDrawer({ branchName: branch?.name, who: user.fullName, reason: reason.trim() })
-    onClose()
-  }
-  return (
-    <Modal title="Open cash drawer" onClose={onClose}>
-      <p className="muted sm" style={{ marginTop: 0 }}>Every opening without a sale is recorded in the activity log with your name and the reason. A "no sale" slip is printed; a drawer connected to the receipt printer opens with it.</p>
-      <Field label="Reason">
-        <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. change for a customer" onKeyDown={(e) => e.key === 'Enter' && go()} />
-      </Field>
-      <div className="row wrap" style={{ marginBottom: 12 }}>
-        {['Make change', 'Check cash', 'Pay supplier', 'Count cash'].map((r) => <button key={r} className="btn sm ghost" onClick={() => setReason(r)}>{r}</button>)}
-      </div>
-      {err && <Banner kind="bad">{err}</Banner>}
-      <div className="row gap end"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={go}><Icon name="cash" size={16} /> Open drawer</button></div>
     </Modal>
   )
 }

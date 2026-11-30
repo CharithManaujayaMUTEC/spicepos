@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { useSyncState } from '../lib/sync.js'
 import { useAuth } from '../lib/auth.jsx'
-import { useMyShift, cashOp, kickDrawer } from '../lib/shift.js'
+import { useMyShift, cashOp, kickDrawer, drawerSupported, drawerConnected, connectDrawer, forgetDrawer } from '../lib/shift.js'
 import { money, fmtDateTime } from '../lib/format.js'
 import { PageHead, Banner, Field } from '../components/ui.jsx'
 import { ShiftPanel } from '../components/ShiftPanel.jsx'
@@ -12,7 +12,7 @@ const REASONS = ['Give change', 'Customer refund', 'Pay supplier', 'Petty cash',
 const LABEL = { drawer_open: 'Drawer opened', cash_in: 'Cash in', cash_out: 'Cash out' }
 
 export default function Drawer() {
-  const { user, branch, branchId } = useAuth()
+  const { branchId } = useAuth()
   const sync = useSyncState()
   const { shift, loading } = useMyShift()
   const [reason, setReason] = useState('')
@@ -24,6 +24,8 @@ export default function Drawer() {
   const [err, setErr] = useState('')
   const [panel, setPanel] = useState(false)
   const [tick, setTick] = useState(0)
+  const [hw, setHw] = useState(undefined) // undefined = checking, null = not connected, 'serial' | 'usb'
+  useEffect(() => { drawerConnected().then(setHw) }, [])
 
   useEffect(() => {
     if (!shift || !sync.online) return setLive(null)
@@ -35,8 +37,9 @@ export default function Drawer() {
     setErr(''); setMsg('')
     if (!r) return setErr('Choose or type a reason first')
     await cashOp(branchId, shift?.id, 'drawer', null, r)
-    kickDrawer({ branchName: branch?.name, who: user.fullName, reason: r })
-    setMsg(`Drawer opened: ${r}`); setReason('')
+    const k = await kickDrawer()
+    setMsg(k.ok ? `Drawer opened: ${r}` : `Recorded: ${r}. The drawer did not open - ${k.error === 'not-connected' ? 'connect your printer below first.' : k.error}`)
+    setReason('')
     setTimeout(() => setTick((n) => n + 1), 1500)
   }
   async function saveCash() {
@@ -66,7 +69,7 @@ export default function Drawer() {
       <div className="dash-grid">
         <div className="card pad">
           <h3>Open the drawer</h3>
-          <p className="muted sm">Pick why you are opening it (a "no sale" slip prints, and a drawer wired to the receipt printer opens).</p>
+          <p className="muted sm">Pick why you are opening it. It is recorded in the activity log; nothing is printed.</p>
           <div className="drawer-reasons">
             {REASONS.map((r) => <button key={r} className="btn lg soft" onClick={() => open(r)}><Icon name="cash" size={18} /> {r}</button>)}
           </div>
@@ -76,6 +79,15 @@ export default function Drawer() {
               <button className="btn primary" onClick={() => open()}>Open</button>
             </div>
           </Field>
+          <div className="hw-box">
+            {!drawerSupported() ? <small className="muted">Use Chrome or Edge to open the drawer from here. Openings are still logged.</small>
+              : hw ? <><span className="pill ok">Printer connected ({hw})</span> <button className="btn sm ghost" onClick={async () => { await forgetDrawer(); setHw(await drawerConnected()) }}>Disconnect</button></>
+              : <><small className="muted">Connect the receipt printer the drawer is plugged into (one time). Nothing is printed when the drawer opens.</small>
+                <div className="row gap wrap" style={{ marginTop: 8 }}>
+                  {'serial' in navigator && <button className="btn sm" onClick={async () => { try { await connectDrawer('serial'); setHw(await drawerConnected()) } catch { /* cancelled */ } }}>Connect (USB/Bluetooth serial)</button>}
+                  {'usb' in navigator && <button className="btn sm" onClick={async () => { try { await connectDrawer('usb'); setHw(await drawerConnected()) } catch { /* cancelled */ } }}>Connect (USB printer)</button>}
+                </div></>}
+          </div>
           <small className="muted">After a sale, use <b>Open cash drawer</b> on the receipt to give change.</small>
         </div>
 

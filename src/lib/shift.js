@@ -38,24 +38,72 @@ export function workedSeconds(s, end = new Date()) {
 }
 export const pausedFor = (s) => Number(s.paused_seconds || 0) + (s.status === 'paused' && s.paused_at ? (Date.now() - new Date(s.paused_at)) / 1000 : 0)
 
-// Opening the drawer. A cash drawer that is wired to the receipt printer (RJ11) opens when the printer prints,
-// so a small "NO SALE" slip is printed. The browser's print dialog appears unless the printer is set up for silent printing.
-export function kickDrawer({ branchName, who, reason }) {
-  const f = document.createElement('iframe')
-  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
-  document.body.appendChild(f)
-  const d = f.contentDocument
-  d.open()
-  d.write(`<html><head><title>No sale</title><style>
-    @page{size:80mm auto;margin:3mm}body{font:12px/1.4 monospace;width:72mm;margin:0;text-align:center}
-  </style></head><body><b>SpicePOS</b><br>${esc(branchName || '')}<br>*** NO SALE ***<br>${new Date().toLocaleString('en-GB')}<br>${esc(who || '')}<br>${esc(reason || '')}</body></html>`)
-  d.close()
-  setTimeout(() => {
-    try { f.contentWindow.focus(); f.contentWindow.print() } catch { /* ignore */ }
-    setTimeout(() => f.remove(), 2000)
-  }, 150)
+// ---- cash drawer hardware (no printing) ----
+// A drawer plugged into the receipt printer's RJ11 port opens when the printer receives the ESC/POS "pulse" command.
+// The browser sends it straight to the printer over Web Serial (COM / Bluetooth serial) or WebUSB - after a one-time
+// "Connect" (the browser remembers the permission). Needs Chrome / Edge; without a connection the opening is only logged.
+const PULSE = new Uint8Array([0x1b, 0x70, 0x00, 0x19, 0xfa]) // ESC p 0 25 250
+
+export const drawerSupported = () => typeof navigator !== 'undefined' && ('serial' in navigator || 'usb' in navigator)
+
+export async function drawerConnected() {
+  try {
+    if ('serial' in navigator && (await navigator.serial.getPorts()).length) return 'serial'
+    if ('usb' in navigator && (await navigator.usb.getDevices()).length) return 'usb'
+  } catch { /* ignore */ }
+  return null
 }
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+// Must be called from a click. Pairs the printer / drawer controller once.
+export async function connectDrawer(kind) {
+  if (kind === 'serial') await navigator.serial.requestPort()
+  else await navigator.usb.requestDevice({ filters: [] })
+}
+export async function forgetDrawer() {
+  try {
+    for (const p of await navigator.serial?.getPorts?.() || []) await p.forget?.()
+    for (const d of await navigator.usb?.getDevices?.() || []) await d.forget?.()
+  } catch { /* ignore */ }
+}
+
+// Sends the pulse. Returns { ok, error }. Never prints.
+export async function kickDrawer() {
+  try {
+    if ('serial' in navigator) {
+      const [port] = await navigator.serial.getPorts()
+      if (port) {
+        await port.open({ baudRate: 9600 })
+        const w = port.writable.getWriter()
+        await w.write(PULSE)
+        w.releaseLock()
+        await port.close()
+        return { ok: true }
+      }
+    }
+    if ('usb' in navigator) {
+      const [dev] = await navigator.usb.getDevices()
+      if (dev) {
+        await dev.open()
+        if (!dev.configuration) await dev.selectConfiguration(1)
+        let out = null
+        for (const i of dev.configuration.interfaces) {
+          const alt = i.alternates[0]
+          const ep = alt.endpoints.find((e) => e.direction === 'out' && e.type === 'bulk')
+          if (ep) { out = { n: i.interfaceNumber, ep: ep.endpointNumber }; break }
+        }
+        if (!out) throw new Error('No printer endpoint found')
+        await dev.claimInterface(out.n)
+        await dev.transferOut(out.ep, PULSE)
+        await dev.releaseInterface(out.n)
+        await dev.close()
+        return { ok: true }
+      }
+    }
+    return { ok: false, error: 'not-connected' }
+  } catch (e) {
+    return { ok: false, error: e.message || 'failed' }
+  }
+}
 
 // Id of the signed-in user's running or paused shift in a branch (attached to sales and refunds), or null.
 export async function activeShiftId(branchId) {

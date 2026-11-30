@@ -41,7 +41,7 @@ export default function Receipt({ order, branch, onClose, onDrawer }) {
         <hr />
         <div className="r-center">Thank you! Come again.</div>
       </div>
-      <div className="row gap end no-print" style={{ marginTop: 14 }}>
+      <div className="row gap end no-print receipt-actions" style={{ marginTop: 14, flexWrap: "wrap" }}>
         {onDrawer && <button className="btn soft" onClick={async () => { await onDrawer(); setOpened(true) }}><Icon name="cash" size={16} /> {opened ? 'Drawer opened' : 'Open cash drawer'}</button>}
         <button className="btn" onClick={onClose}>Close</button>
         <button className="btn primary" onClick={() => window.print()}><Icon name="print" size={16} /> Print</button>

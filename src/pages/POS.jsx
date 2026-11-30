@@ -432,7 +432,7 @@ export default function POS() {
       {receipt && <Receipt order={receipt} branch={branch} onDrawer={can('shifts.operate') ? async () => {
         const reason = `Change for ${receipt.receipt_no}`
         await cashOp(branchId, shift?.id, 'drawer', null, reason)
-        kickDrawer({ branchName: branch?.name, who: user.fullName, reason })
+        await kickDrawer()
       } : null} onClose={() => { const wasAmend = receipt.__amend; setReceipt(null); if (wasAmend) navigate('/orders') }} />}
       {shiftOpen && <ShiftPanel onClose={() => setShiftOpen(false)} />}
       {holdOpen && <HoldDialog count={cart.length} onClose={() => setHoldOpen(false)} onHold={holdCurrent} />}
