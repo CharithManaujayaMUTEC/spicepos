@@ -5,6 +5,7 @@ import { api } from '../lib/api.js'
 import { db } from '../lib/db.js'
 import { enqueue, syncNow, useSyncState } from '../lib/sync.js'
 import { localReturn, refundFor } from '../lib/orderLocal.js'
+import { activeShiftId } from '../lib/shift.js'
 import { useAuth } from '../lib/auth.jsx'
 import { money, fmtQty, fmtDateTime, toInputDate, addDays } from '../lib/format.js'
 import { PageHead, Banner, Modal, Field } from '../components/ui.jsx'
@@ -236,7 +237,7 @@ function ReturnModal({ order, userName, onClose }) {
     if (!picks.length) return setErr('Enter the quantity to return for at least one item')
     const createdAt = new Date().toISOString()
     await localReturn(order.id, picks, { method, reason, restock, userName })
-    await enqueue('order.return', { orderId: order.id, items: picks, method, reason, restock, createdAt }, branchId || order.branch_id)
+    await enqueue('order.return', { orderId: order.id, items: picks, method, reason, restock, createdAt, shiftId: await activeShiftId(branchId || order.branch_id) }, branchId || order.branch_id)
     onClose()
   }
 

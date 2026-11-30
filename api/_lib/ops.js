@@ -1,6 +1,7 @@
 import { tx, isDup, isConstraintError, uid } from './db.js'
 import { HttpError, can, requirePerm, requireBranchAccess } from './auth.js'
 import { audit, rs } from './audit.js'
+import { openShift, pauseShift, resumeShift, shiftCash, closeShift } from './shifts.js'
 import { allocateSale, consumeBatches, restoreToBatches, slToday, isDateStr, r3 } from './batches.js'
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100
@@ -46,6 +47,12 @@ async function sellItems(c, { orderId, branchId, items, userId, addedAt }) {
   }
 }
 
+// A sale is tied to the cashier shift it was rung up in (when that shift exists on the server).
+async function validShift(c, id) {
+  if (!id || !UUID.test(id)) return null
+  return (await c.query('SELECT id FROM shifts WHERE id = $1', [id])).rows[0]?.id || null
+}
+
 async function createOrder(c, user, branchId, p) {
   requirePerm(user, 'pos.sell')
   if (!UUID.test(p.id || '')) throw new HttpError(400, 'Invalid order id')
@@ -71,10 +78,10 @@ async function createOrder(c, user, branchId, p) {
   if (existing.rows[0]) return // already stored
   await c.query(
     `INSERT INTO orders (id, receipt_no, branch_id, user_id, subtotal, discount, total,
-                         payment_method, tendered, change_due, note, device_id, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+                         payment_method, tendered, change_due, note, device_id, created_at, shift_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
     [p.id, p.receiptNo, branchId, seller.id, subtotal, discount, total, method, tendered, change,
-     p.note || null, p.deviceId || null, p.createdAt ? new Date(p.createdAt) : new Date()],
+     p.note || null, p.deviceId || null, p.createdAt ? new Date(p.createdAt) : new Date(), await validShift(c, p.shiftId)],
   )
   await sellItems(c, { orderId: p.id, branchId, items, userId: seller.id })
   await audit(c, user, {
@@ -101,10 +108,10 @@ async function amendOrder(c, user, branchId, p) {
   await sellItems(c, { orderId: o.id, branchId, items, userId: user.id, addedAt: when })
   await c.query('UPDATE orders SET subtotal = subtotal + $2, total = total + $2 WHERE id = $1', [o.id, added])
   await c.query(
-    `INSERT INTO order_events (id, order_id, type, amount, method, tendered, change_due, user_id, details, created_at)
-     VALUES ($1,$2,'add',$3,$4,$5,$6,$7,$8,$9)`,
+    `INSERT INTO order_events (id, order_id, type, amount, method, tendered, change_due, user_id, details, created_at, shift_id)
+     VALUES ($1,$2,'add',$3,$4,$5,$6,$7,$8,$9,$10)`,
     [uid(), o.id, added, method, tendered, change, user.id,
-     JSON.stringify({ items: items.map((i) => ({ name: i.name, qty: i.qty, unit: i.unit, total: i.lineTotal })) }), when])
+     JSON.stringify({ items: items.map((i) => ({ name: i.name, qty: i.qty, unit: i.unit, total: i.lineTotal })) }), when, await validShift(c, p.shiftId)])
   await audit(c, user, {
     branchId, action: 'order.amend', entity: 'order', entityId: o.id,
     summary: `Added ${items.length} item${items.length > 1 ? 's' : ''} to ${o.receipt_no} - ${rs(added)} (${method})`,
@@ -146,9 +153,9 @@ async function returnItems(c, user, branchId, p) {
   refund = r2(Math.min(refund, Number(o.total) - Number(o.returned_total)))
   await c.query('UPDATE orders SET returned_total = returned_total + $2 WHERE id = $1', [o.id, refund])
   await c.query(
-    `INSERT INTO order_events (id, order_id, type, amount, method, reason, user_id, details, created_at)
-     VALUES ($1,$2,'return',$3,$4,$5,$6,$7,$8)`,
-    [uid(), o.id, refund, method, String(p.reason || '').slice(0, 250) || null, user.id, JSON.stringify({ items: lines, restock }), when])
+    `INSERT INTO order_events (id, order_id, type, amount, method, reason, user_id, details, created_at, shift_id)
+     VALUES ($1,$2,'return',$3,$4,$5,$6,$7,$8,$9)`,
+    [uid(), o.id, refund, method, String(p.reason || '').slice(0, 250) || null, user.id, JSON.stringify({ items: lines, restock }), when, await validShift(c, p.shiftId)])
   await audit(c, user, {
     branchId, action: 'order.return', entity: 'order', entityId: o.id,
     summary: `Return on ${o.receipt_no} - refunded ${rs(refund)} (${method})${restock ? '' : ', not restocked'}`,
@@ -215,6 +222,11 @@ const HANDLERS = {
   'stock.receive': receiveStock,
   'stock.adjust': adjustStock,
   'log.event': logEvent,
+  'shift.open': openShift,
+  'shift.pause': pauseShift,
+  'shift.resume': resumeShift,
+  'shift.cash': shiftCash,
+  'shift.close': closeShift,
 }
 
 // Applies one queued offline operation atomically and idempotently.

@@ -22,6 +22,11 @@ db.version(2).stores({
   held: 'id, branchId',
 })
 
+// v3: active cashier shifts of the current branch (own + other devices) so selling can be gated offline.
+db.version(3).stores({
+  shifts: 'id, branch_id',
+})
+
 export async function getMeta(key, fallback = null) {
   const row = await db.meta.get(key)
   return row ? row.value : fallback

@@ -6,6 +6,7 @@ import {
 import { applyOp, changeStock } from './_lib/ops.js'
 import { audit, rs, clientIp } from './_lib/audit.js'
 import { restoreToBatches } from './_lib/batches.js'
+import { shiftTotals, pausedSeconds, closeShift } from './_lib/shifts.js'
 import { ALL_PERMISSIONS } from '../shared/permissions.js'
 
 const routes = []
@@ -311,13 +312,14 @@ route('GET', 'stock/batches', { perm: 'inventory.view' }, async ({ user, query: 
 route('GET', 'sync/pull', async ({ user, query: q }) => {
   const branchId = need(q.branch, 'branch is required')
   requireBranchAccess(user, branchId)
-  const [products, categories, stock, batches] = await Promise.all([
+  const [products, categories, stock, batches, shifts] = await Promise.all([
     query(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.active ORDER BY p.code`),
     query('SELECT id, name, sort_order FROM categories ORDER BY sort_order, name'),
     query('SELECT product_id, qty FROM stock WHERE branch_id = $1', [branchId]),
     query(`${BATCH_SELECT} WHERE b.branch_id = $1 AND b.qty_remaining > 0 AND p.active`, [branchId]),
+    query(`SELECT id, branch_id, user_id, user_name, status, opened_at, opening_float, paused_at, paused_seconds FROM shifts WHERE branch_id = $1 AND status IN ('open','paused')`, [branchId]),
   ])
-  return { products: products.rows, categories: categories.rows, stock: stock.rows, batches: batches.rows, serverTime: new Date().toISOString() }
+  return { products: products.rows, categories: categories.rows, stock: stock.rows, batches: batches.rows, shifts: shifts.rows, serverTime: new Date().toISOString() }
 })
 
 route('POST', 'sync/push', async ({ user, body }) => {
@@ -486,6 +488,98 @@ route('GET', 'reports/summary', { perm: 'reports.view' }, async ({ user, query: 
       : Promise.resolve({ rows: [] }),
   ])
   return { totals: tot.rows[0], byDay: byDay.rows, byPayment: byPay.rows, topProducts: top.rows, byBranch: byBranch.rows, lowStock: low.rows }
+})
+
+// ---------- shifts ----------
+const SHIFT_SELECT = `SELECT s.id, s.branch_id, b.code AS branch_code, b.name AS branch_name, s.user_id, s.user_name, s.status, s.opened_at,
+       s.opening_float, s.paused_at, s.paused_seconds, s.closed_at, s.counted_cash, s.expected_cash, s.variance, s.note, s.summary
+  FROM shifts s JOIN branches b ON b.id = s.branch_id`
+const withTotals = async (s) => {
+  // A closed shift keeps the figures it was closed with (its report must not change afterwards).
+  const t = s.status === 'closed' && s.summary ? (typeof s.summary === 'string' ? JSON.parse(s.summary) : s.summary) : await shiftTotals(s)
+  const { summary, ...rest } = s
+  return { ...rest, paused_total: pausedSeconds(s), totals: t }
+}
+
+route('GET', 'shifts', { perm: ['shifts.view', 'shifts.operate'] }, async ({ user, query: q }) => {
+  const branchId = user.branchId || q.branch || null
+  const userId = can(user, 'shifts.view') ? q.user || null : user.id
+  const rows = (await query(
+    `${SHIFT_SELECT}
+      WHERE ($1::uuid IS NULL OR s.branch_id = $1) AND ($2::timestamptz IS NULL OR s.opened_at >= $2) AND ($3::timestamptz IS NULL OR s.opened_at < $3)
+        AND ($4::uuid IS NULL OR s.user_id = $4) AND ($5::text IS NULL OR s.status = $5) AND ($6::text IS NULL OR s.user_name LIKE $6)
+      ORDER BY s.opened_at DESC LIMIT 100`,
+    [branchId, q.from ? new Date(q.from) : null, q.to ? new Date(q.to) : null, userId, q.status || null, q.q ? `%${q.q}%` : null])).rows
+  return Promise.all(rows.map(withTotals))
+})
+
+route('GET', 'shifts/:id', { perm: ['shifts.view', 'shifts.operate'] }, async ({ user, params }) => {
+  const s = (await query(`${SHIFT_SELECT} WHERE s.id = $1`, [params.id])).rows[0]
+  if (!s) throw new HttpError(404, 'Shift not found')
+  requireBranchAccess(user, s.branch_id)
+  if (!can(user, 'shifts.view') && s.user_id !== user.id) throw new HttpError(403, 'Not allowed')
+  const out = await withTotals(s)
+  out.events = (await query(
+    `SELECT e.id, e.type, e.amount, e.reason, e.created_at, u.full_name AS user_name
+       FROM shift_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.shift_id = $1 ORDER BY e.created_at`, [s.id])).rows
+  out.orders = (await query(
+    `SELECT id, receipt_no, status, total, returned_total, payment_method, created_at FROM orders WHERE shift_id = $1 ORDER BY created_at DESC LIMIT 300`, [s.id])).rows
+  return out
+})
+
+// A manager closes a shift that the cashier forgot to close.
+route('POST', 'shifts/:id/close', { perm: 'shifts.manage' }, async ({ user, params, body }) => {
+  const s = (await query('SELECT id, branch_id FROM shifts WHERE id = $1', [params.id])).rows[0]
+  if (!s) throw new HttpError(404, 'Shift not found')
+  requireBranchAccess(user, s.branch_id)
+  await tx((c) => closeShift(c, user, s.branch_id, { shiftId: s.id, counted: body.counted, note: body.note, at: new Date() }, { asManager: true }))
+  return { ok: true }
+})
+
+// ---------- sales analytics ----------
+route('GET', 'sales/analytics', { perm: 'sales.view' }, async ({ user, query: q }) => {
+  const branchId = user.branchId || q.branch || null
+  const from = q.from ? new Date(q.from) : new Date(Date.now() - 30 * 864e5)
+  const to = q.to ? new Date(q.to) : new Date(Date.now() + 864e5)
+  const method = ['cash', 'card', 'qr'].includes(q.method) ? q.method : null
+  const like = q.q ? `%${String(q.q).trim()}%` : null
+  const base = [branchId, from, to, q.user || null, method, like]
+  const W = `o.status = 'completed' AND ($1::uuid IS NULL OR o.branch_id = $1) AND o.created_at >= $2 AND o.created_at < $3
+    AND ($4::uuid IS NULL OR o.user_id = $4) AND ($5::text IS NULL OR o.payment_method = $5)
+    AND ($6::text IS NULL OR o.receipt_no LIKE $6 OR EXISTS (SELECT 1 FROM order_items qi WHERE qi.order_id = o.id AND qi.name LIKE $6))`
+  const SL = 'DATE_ADD(o.created_at, INTERVAL 330 MINUTE)' // Sri Lanka is a fixed UTC+5:30
+  const group = q.group === 'month' ? '%Y-%m' : '%Y-%m-%d'
+  const NET = 'o.total - o.returned_total'
+  const [tot, series, hours, weekdays, methods, cashiers, products, branches, orders, shifts, people] = await Promise.all([
+    query(`SELECT count(*) AS orders, COALESCE(sum(o.total),0) AS gross, COALESCE(sum(o.discount),0) AS discount, COALESCE(sum(o.returned_total),0) AS refunds,
+                  COALESCE(sum(${NET}),0) AS net, COALESCE(sum(o.subtotal),0) AS subtotal
+             FROM orders o WHERE ${W}`, base),
+    query(`SELECT DATE_FORMAT(${SL}, '${group}') AS period, count(*) AS orders, sum(o.total) AS gross, sum(o.discount) AS discount, sum(o.returned_total) AS refunds, sum(${NET}) AS net,
+                  sum(CASE WHEN o.payment_method = 'cash' THEN ${NET} ELSE 0 END) AS cash, sum(CASE WHEN o.payment_method = 'card' THEN ${NET} ELSE 0 END) AS card,
+                  sum(CASE WHEN o.payment_method = 'qr' THEN ${NET} ELSE 0 END) AS qr
+             FROM orders o WHERE ${W} GROUP BY period ORDER BY period`, base),
+    query(`SELECT HOUR(${SL}) AS hour, count(*) AS orders, sum(${NET}) AS net FROM orders o WHERE ${W} GROUP BY hour ORDER BY hour`, base),
+    query(`SELECT DAYOFWEEK(${SL}) AS dow, count(*) AS orders, sum(${NET}) AS net FROM orders o WHERE ${W} GROUP BY dow ORDER BY dow`, base),
+    query(`SELECT o.payment_method AS method, count(*) AS orders, sum(${NET}) AS net FROM orders o WHERE ${W} GROUP BY o.payment_method`, base),
+    query(`SELECT u.id, u.full_name AS name, count(*) AS orders, sum(${NET}) AS net FROM orders o JOIN users u ON u.id = o.user_id WHERE ${W} GROUP BY u.id, u.full_name ORDER BY net DESC`, base),
+    query(`SELECT i.name, i.unit, sum(i.qty - i.returned_qty) AS qty, sum((i.qty - i.returned_qty) * i.unit_price) AS revenue
+             FROM order_items i JOIN orders o ON o.id = i.order_id WHERE ${W} GROUP BY i.name, i.unit ORDER BY revenue DESC LIMIT 15`, base),
+    query(`SELECT b.name, count(*) AS orders, sum(${NET}) AS net FROM orders o JOIN branches b ON b.id = o.branch_id WHERE ${W} GROUP BY b.name ORDER BY net DESC`, base),
+    query(`SELECT o.id, o.receipt_no, o.created_at, o.total, o.returned_total, o.payment_method, o.shift_id, u.full_name AS cashier, b.code AS branch_code,
+                  (SELECT count(*) FROM order_items i WHERE i.order_id = o.id) AS item_count
+             FROM orders o JOIN users u ON u.id = o.user_id JOIN branches b ON b.id = o.branch_id WHERE ${W} ORDER BY o.created_at DESC LIMIT 200`, base),
+    query(`${SHIFT_SELECT}
+            WHERE ($1::uuid IS NULL OR s.branch_id = $1) AND s.opened_at >= $2 AND s.opened_at < $3 AND ($4::uuid IS NULL OR s.user_id = $4)
+            ORDER BY s.opened_at DESC LIMIT 100`, [branchId, from, to, q.user || null]),
+    query('SELECT id, full_name AS name FROM users WHERE active ORDER BY full_name'),
+  ])
+  // With a search or method filter, shift totals would not match the filtered orders, so shifts are listed unfiltered.
+  const shiftRows = await Promise.all(shifts.rows.map(withTotals))
+  return {
+    totals: tot.rows[0], series: series.rows, byHour: hours.rows, byWeekday: weekdays.rows, byMethod: methods.rows,
+    byCashier: cashiers.rows, topProducts: products.rows, byBranch: branches.rows, orders: orders.rows,
+    shifts: shiftRows, cashiers: people.rows, group: q.group === 'month' ? 'month' : 'day',
+  }
 })
 
 // ---------- finance & costs ----------

@@ -394,3 +394,25 @@ tbody tr { transition: background .12s; } tbody tr:hover { background: #fbf8f0; 
 @media (max-width: 900px) {
   .exp-strip { display: flex; } .exp-full { display: none !important; }
 }
+
+/* ---- shifts, cash drawer, sales analytics ---- */
+.shift-chip { border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 7px; box-shadow: var(--shadow); background: #fff; white-space: nowrap; }
+.shift-chip.ok { color: var(--brand-700); } .shift-chip.warn { color: var(--amber); background: var(--saffron-l); border-color: #f3dca0; } .shift-chip.bad { color: var(--red); background: var(--red-l); border-color: #f4c9c0; }
+.shift-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.shift-grid > div { background: var(--brand-50); border-radius: 14px; padding: 10px 14px; }
+.shift-grid small { display: block; color: var(--muted); font-weight: 600; } .shift-grid b { display: block; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+.shift-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.variance { padding: 10px 14px; border-radius: 14px; font-weight: 800; margin-bottom: 12px; }
+.variance.ok { background: var(--brand-100); color: var(--brand-800); } .variance.warn { background: var(--saffron-l); color: #7a4a00; } .variance.bad { background: var(--red-l); color: #9b2c1c; }
+.pos { position: relative; }
+.shift-lock { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; background: rgb(247 243 234 / .82); backdrop-filter: blur(6px); border-radius: 20px; }
+.shift-lock .card { text-align: center; max-width: 360px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.shift-lock .icon { color: var(--brand-600); }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.filters .searchbar { flex: 1 1 260px; max-width: 420px; } .filters .searchbar .search { padding-top: 10px; padding-bottom: 10px; }
+.chart .legend { margin-bottom: 4px; }
+@media (max-width: 900px) {
+  .shift-chip { padding: 6px 11px; font-size: 13px; min-height: 40px; }
+  .filters > select, .filters > .searchbar { flex: 1 1 100%; max-width: none; }
+}
+@media (max-width: 900px) { .page-head > .row > input[type=search] { flex: 1 1 100%; } }

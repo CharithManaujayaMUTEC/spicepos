@@ -109,6 +109,25 @@ async function applyLocalBatches(op) {
   }
 }
 
+// Keep the local copy of active shifts in step with queued shift operations (server data replaces it on pull).
+async function applyLocalShift(op, user) {
+  const p = op.payload
+  if (op.type === 'shift.open') {
+    await db.shifts.put({
+      id: p.id, branch_id: op.branchId, user_id: user?.id || null, user_name: user?.fullName || '', status: 'open',
+      opened_at: p.at, opening_float: Number(p.openingFloat) || 0, paused_at: null, paused_seconds: 0,
+    })
+  } else if (op.type === 'shift.pause') {
+    await db.shifts.update(p.shiftId, { status: 'paused', paused_at: p.at })
+  } else if (op.type === 'shift.resume') {
+    const s = await db.shifts.get(p.shiftId)
+    if (s) await db.shifts.update(p.shiftId, { status: 'open', paused_at: null, paused_seconds: Number(s.paused_seconds || 0) + Math.max(0, Math.round((new Date(p.at) - new Date(s.paused_at)) / 1000)) })
+  } else if (op.type === 'shift.close') {
+    await db.shifts.delete(p.shiftId)
+  }
+}
+const currentUser = () => { try { return JSON.parse(localStorage.getItem('spicepos.user')) } catch { return null } }
+
 // Activity that only exists on this device (hold / resume / print) is queued like any other operation.
 export const logEvent = (action, summary, details) =>
   enqueue('log.event', { action, summary, details: details || null }, activeBranch())
@@ -116,10 +135,11 @@ export const logEvent = (action, summary, details) =>
 // ---- queue API used by the UI ----
 export async function enqueue(type, payload, branchId) {
   const op = { opId: crypto.randomUUID(), type, payload, branchId, createdAt: new Date().toISOString(), status: 'pending', error: null }
-  await db.transaction('rw', db.outbox, db.stock, db.batches, async () => {
+  await db.transaction('rw', db.outbox, db.stock, db.batches, db.shifts, async () => {
     await db.outbox.add(op)
     for (const [pid, delta] of opStockEffects(op)) await bumpLocalStock(pid, delta)
     await applyLocalBatches(op)
+    await applyLocalShift(op, currentUser())
   })
   await refreshCounts()
   if (state.online) syncNow()
@@ -184,7 +204,8 @@ export async function pull(branchId) {
   }
   const [snap, branches] = await Promise.all([api.get(`sync/pull?branch=${branchId}`), api.get('branches')])
   const pending = await db.outbox.where('status').equals('pending').toArray()
-  await db.transaction('rw', [db.products, db.categories, db.stock, db.branches, db.outbox, db.batches], async () => {
+  const pendingUser = currentUser()
+  await db.transaction('rw', [db.products, db.categories, db.stock, db.branches, db.outbox, db.batches, db.shifts], async () => {
     await db.products.clear()
     await db.products.bulkPut(snap.products)
     await db.categories.clear()
@@ -195,10 +216,13 @@ export async function pull(branchId) {
     await db.stock.bulkPut(snap.stock.map((s) => ({ product_id: s.product_id, qty: Number(s.qty) })))
     await db.batches.clear()
     await db.batches.bulkPut((snap.batches || []).map((b) => ({ ...b, qty_remaining: Number(b.qty_remaining), qty_received: Number(b.qty_received) })))
+    await db.shifts.clear()
+    await db.shifts.bulkPut((snap.shifts || []).map((s) => ({ ...s, opening_float: Number(s.opening_float) })))
     // Server data does not yet include queued ops - layer them back on top.
     for (const op of pending.filter((o) => o.branchId === branchId)) {
       for (const [pid, delta] of opStockEffects(op)) await bumpLocalStock(pid, delta)
       await applyLocalBatches(op)
+      await applyLocalShift(op, pendingUser)
     }
   })
   await setMeta('lastPull', snap.serverTime)

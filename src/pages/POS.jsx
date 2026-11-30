@@ -5,6 +5,8 @@ import { db, getDeviceId } from '../lib/db.js'
 import { enqueue, useSyncState, logEvent } from '../lib/sync.js'
 import { useExpiry } from '../lib/expiry.js'
 import { localAmend } from '../lib/orderLocal.js'
+import { useMyShift, activeShiftId } from '../lib/shift.js'
+import { ShiftPanel, DrawerDialog } from '../components/ShiftPanel.jsx'
 import { useAuth } from '../lib/auth.jsx'
 import { money, fmtQty, round2, receiptNo } from '../lib/format.js'
 import { Modal, Field, Banner } from '../components/ui.jsx'
@@ -98,6 +100,11 @@ export default function POS() {
   const [busy, setBusy] = useState(false)
   const [holdOpen, setHoldOpen] = useState(false)
   const [heldOpen, setHeldOpen] = useState(false)
+  const { shift, required: shiftRequired, loading: shiftLoading } = useMyShift()
+  const [shiftOpen, setShiftOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  // Users who run shifts can only sell while their shift is running (not before opening, not on a break).
+  const locked = shiftRequired && !shiftLoading && (!shift || shift.status !== 'open')
   const [notice, setNotice] = useState('')
   const exp = useExpiry()
   // The phone cart is a history entry, so the phone's own Back button (or swipe) closes it too.
@@ -237,7 +244,7 @@ export default function POS() {
         const aPaid = pay === 'cash' && tendered !== '' ? Number(tendered) : added
         if (pay === 'cash' && tendered !== '' && aPaid < added) { setBusy(false); return setErr('Amount received is less than the amount due') }
         const createdAt = new Date().toISOString()
-        const payload = { orderId: amend.id, createdAt, paymentMethod: pay, tendered: pay === 'cash' ? aPaid : null, items }
+        const payload = { orderId: amend.id, createdAt, shiftId: await activeShiftId(branchId), paymentMethod: pay, tendered: pay === 'cash' ? aPaid : null, items }
         await localAmend(amend.id, items, { method: pay, tendered: payload.tendered, userName: user.fullName })
         await enqueue('order.amend', payload, branchId)
         setReceipt({
@@ -251,7 +258,7 @@ export default function POS() {
       const id = crypto.randomUUID()
       const createdAt = new Date().toISOString()
       const payload = {
-        id, receiptNo: receiptNo(branch.code), createdAt, userId: user.id, discount: disc,
+        id, receiptNo: receiptNo(branch.code), createdAt, userId: user.id, shiftId: await activeShiftId(branchId), discount: disc,
         paymentMethod: pay, tendered: pay === 'cash' ? paid : null, note: null,
         items: cart.map((l) => ({ ...l })),
       }
@@ -278,6 +285,16 @@ export default function POS() {
 
   return (
     <div className="pos">
+      {locked && (
+        <div className="shift-lock">
+          <div className="card pad">
+            <Icon name={shift ? 'pause' : 'clock'} size={30} />
+            <h3>{shift ? 'Shift paused' : 'No shift open'}</h3>
+            <p className="muted">{shift ? 'You are on a break. Resume your shift to keep selling.' : 'Open your shift and enter the opening cash float to start selling.'}</p>
+            <button className="btn primary lg" onClick={() => setShiftOpen(true)}>{shift ? 'Resume shift' : 'Open shift'}</button>
+          </div>
+        </div>
+      )}
       <section className="pos-left">
         {amend && (
           <div className="banner info" style={{ margin: 0 }}>
@@ -297,6 +314,7 @@ export default function POS() {
           <input ref={searchRef} autoFocus className="search" placeholder="Search name, code or scan a barcode…"
             value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchEnter} />
           <span className="scan-hint"><Icon name="barcode" size={14} /> Scanner ready</span>
+          {can('shifts.operate') && <button className="btn sm" onClick={() => setDrawerOpen(true)} title="Open the cash drawer (no sale)"><Icon name="cash" size={15} /> Drawer</button>}
         </div>
         <div className="cats">
           <button className={`cat ${cat === 'all' ? 'active' : ''}`} onClick={() => setCat('all')}>
@@ -413,6 +431,8 @@ export default function POS() {
 
       {picker && <QtyPicker product={picker} onClose={() => setPicker(null)} onAdd={(qty) => { addQty(picker, qty); setPicker(null); searchRef.current?.focus() }} />}
       {receipt && <Receipt order={receipt} branch={branch} onClose={() => { const wasAmend = receipt.__amend; setReceipt(null); if (wasAmend) navigate('/orders') }} />}
+      {shiftOpen && <ShiftPanel onClose={() => setShiftOpen(false)} />}
+      {drawerOpen && <DrawerDialog onClose={() => setDrawerOpen(false)} />}
       {holdOpen && <HoldDialog count={cart.length} onClose={() => setHoldOpen(false)} onHold={holdCurrent} />}
       {heldOpen && <HeldList held={held} onClose={() => setHeldOpen(false)} onResume={resume} onDelete={dropHeld} />}
     </div>

@@ -167,3 +167,63 @@ export function HBars({ rows, valueKey = 'amount', color = COLORS.expenses, form
     </ul>
   )
 }
+
+export const METHOD_COLORS = { cash: '#257de0', card: '#f47230', qr: '#00b894' }
+export const METHOD_LABELS = { cash: 'Cash', card: 'Card', qr: 'QR / wallet' }
+
+// Column chart with one measure, or stacked segments. rows: [{ key, label, value, parts?: {k: number}, extra?: [[label, text]] }].
+// `stack` = [{ k, label, color }] switches on stacking and draws a legend.
+export function BarChart({ rows, format = money, color = COLORS.revenue, stack, height = 260, name = 'Value', every: forceEvery }) {
+  const [hover, setHover] = useState(null)
+  if (!rows.length) return <div className="empty">No sales in this period</div>
+  const W = 760, H = height, m = { t: 14, r: 12, b: 30, l: 48 }
+  const iw = W - m.l - m.r, ih = H - m.t - m.b
+  const top = niceMax(Math.max(...rows.map((r) => r.value), 0))
+  const y = (v) => m.t + ih - (v / top) * ih
+  const step = iw / rows.length
+  const bw = Math.min(step * 0.7, 46)
+  const cx = (i) => m.l + step * i + step / 2
+  const every = forceEvery || Math.ceil(rows.length / 10)
+  const ticks = [0, 1, 2, 3, 4].map((i) => (top * i) / 4)
+  const hv = hover != null ? rows[hover] : null
+  return (
+    <div className="chart">
+      {stack && <div className="legend">{stack.map((s) => <span key={s.k}><i className="sw" style={{ background: s.color }} />{s.label}</span>)}</div>}
+      <div className="chart-box" onMouseLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={name}>
+          {ticks.map((t) => (
+            <g key={t}>
+              <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} className={t === 0 ? 'axis0' : 'grid'} />
+              <text x={m.l - 8} y={y(t) + 4} textAnchor="end" className="tick">{compact(t)}</text>
+            </g>
+          ))}
+          {rows.map((r, i) => {
+            let acc = 0
+            return (
+              <g key={r.key}>
+                {hover === i && <rect x={m.l + step * i} y={m.t} width={step} height={ih} className="hoverband" />}
+                {(stack ? stack.map((s) => ({ k: s.k, c: s.color, v: Math.max(0, r.parts?.[s.k] || 0) })) : [{ k: 'v', c: color, v: Math.max(0, r.value) }]).map((seg) => {
+                  const y1 = y(acc + seg.v), h = y(acc) - y1
+                  acc += seg.v
+                  return h < 0.5 ? null : <rect key={seg.k} x={cx(i) - bw / 2} y={y1} width={bw} height={h} fill={seg.c} stroke="#fff" strokeWidth={stack ? 1 : 0} rx={stack ? 0 : 3} />
+                })}
+                {i % every === 0 && <text x={cx(i)} y={H - 10} textAnchor="middle" className="tick">{r.label}</text>}
+              </g>
+            )
+          })}
+          {rows.map((r, i) => (
+            <rect key={i} x={m.l + step * i} y={m.t} width={step} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} onMouseMove={() => setHover(i)} onClick={() => setHover(i)} onTouchStart={() => setHover(i)} />
+          ))}
+        </svg>
+        {hv && (
+          <div className="tooltip" style={{ left: `${(cx(hover) / W) * 100}%`, transform: cx(hover) > W * 0.6 ? 'translateX(-105%)' : 'translateX(8px)' }}>
+            <b>{hv.title || hv.label}</b>
+            <div className="tt-row"><span>{name}</span><b>{format(hv.value)}</b></div>
+            {stack && stack.map((s) => <div key={s.k} className="tt-row"><i className="sw" style={{ background: s.color }} /><span>{s.label}</span><b>{format(hv.parts?.[s.k] || 0)}</b></div>)}
+            {hv.extra?.map(([l, t]) => <div key={l} className="tt-row"><span>{l}</span><b>{t}</b></div>)}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

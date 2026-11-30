@@ -11,6 +11,9 @@ export const COLUMN_MIGRATIONS = [
   // Product picture: a static path (/products/001.svg) or an uploaded, resized data: URL.
   ['products', 'image', 'ALTER TABLE products ADD COLUMN image MEDIUMTEXT NULL AFTER reorder_level'],
   // Cost of the product at the moment of sale, so profit stays correct after later cost changes.
+  // Shifts: every sale / refund is tied to the cashier shift it happened in.
+  ['orders', 'shift_id', 'ALTER TABLE orders ADD COLUMN shift_id CHAR(36) NULL, ADD INDEX orders_shift_idx (shift_id)'],
+  ['order_events', 'shift_id', 'ALTER TABLE order_events ADD COLUMN shift_id CHAR(36) NULL, ADD INDEX order_events_shift_idx (shift_id)'],
   ['order_items', 'unit_cost', 'ALTER TABLE order_items ADD COLUMN unit_cost DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER unit_price'],
 ]
 
@@ -214,6 +217,44 @@ export const SCHEMA_STATEMENTS = [
     INDEX order_events_idx (order_id, created_at),
     FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+
+  // Cashier shifts (open -> paused for lunch -> open -> closed with a counted drawer).
+  `CREATE TABLE IF NOT EXISTS shifts (
+    id             CHAR(36) NOT NULL PRIMARY KEY DEFAULT (UUID()),
+    branch_id      CHAR(36) NOT NULL,
+    user_id        CHAR(36) NOT NULL,
+    user_name      VARCHAR(150) NULL,
+    status         VARCHAR(8) NOT NULL DEFAULT 'open',
+    opened_at      DATETIME(3) NOT NULL,
+    opening_float  DECIMAL(12,2) NOT NULL DEFAULT 0,
+    paused_at      DATETIME(3) NULL,
+    paused_seconds INT NOT NULL DEFAULT 0,
+    closed_at      DATETIME(3) NULL,
+    counted_cash   DECIMAL(12,2) NULL,
+    expected_cash  DECIMAL(12,2) NULL,
+    variance       DECIMAL(12,2) NULL,
+    summary        JSON NULL,
+    note           VARCHAR(500) NULL,
+    INDEX shifts_branch_idx (branch_id, opened_at),
+    INDEX shifts_user_idx (user_id, status),
+    FOREIGN KEY (branch_id) REFERENCES branches(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  // Timeline of a shift: open / pause / resume / close, cash in-out and drawer openings (no-sale).
+  `CREATE TABLE IF NOT EXISTS shift_events (
+    id          CHAR(36) NOT NULL PRIMARY KEY DEFAULT (UUID()),
+    shift_id    CHAR(36) NULL,
+    branch_id   CHAR(36) NOT NULL,
+    type        VARCHAR(16) NOT NULL,
+    amount      DECIMAL(12,2) NULL,
+    reason      VARCHAR(255) NULL,
+    user_id     CHAR(36) NULL,
+    created_at  DATETIME(3) NOT NULL,
+    INDEX shift_events_idx (shift_id, created_at),
+    INDEX shift_events_branch_idx (branch_id, created_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 
   // Append-only activity log. No foreign keys on purpose: entries must survive whatever they describe.

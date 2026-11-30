@@ -9,10 +9,10 @@ import Icon from '../components/Icon.jsx'
 const TYPES = [
   ['', 'All activity'], ['order', 'Orders & billing'], ['stock', 'Stock & expiry'], ['product', 'Products'], ['category', 'Categories'],
   ['auth', 'Sign-ins'], ['user', 'Users'], ['role', 'Access / roles'], ['branch', 'Branches'], ['finance', 'Finance'],
-  ['barcode', 'Barcode printing'], ['receipt', 'Receipt printing'], ['system', 'System'],
+  ['shift', 'Shifts & cash drawer'], ['barcode', 'Barcode printing'], ['receipt', 'Receipt printing'], ['system', 'System'],
 ]
 
-const tone = (a) => (/failed|void|delete|writeoff/.test(a) ? 'bad' : /return|amend|adjust|hold|resume|update/.test(a) ? 'warn' : /login|logout/.test(a) ? '' : 'ok')
+const tone = (a) => (/failed|void|delete|writeoff/.test(a) ? 'bad' : /return|amend|adjust|hold|resume|update|pause|drawer|cash_out/.test(a) ? 'warn' : /login|logout/.test(a) ? '' : 'ok')
 const label = (a) => a.replace('.', ' · ').replace(/_/g, ' ')
 
 function csvCell(v) {

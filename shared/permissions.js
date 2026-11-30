@@ -28,6 +28,15 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    group: 'Shifts & sales',
+    items: [
+      ['shifts.operate', 'Open, pause and close own shift, cash in/out, open the cash drawer'],
+      ['shifts.view', 'View shifts and end-of-shift reports of all cashiers'],
+      ['shifts.manage', 'Close a shift on behalf of a cashier'],
+      ['sales.view', 'View the Sales analytics (daily, monthly, shift-wise)'],
+    ],
+  },
+  {
     group: 'Finance & costs',
     items: [
       ['finance.view', 'View finance analytics and expenses'],

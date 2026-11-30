@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth.jsx'
 import { useSyncState, syncNow, retryFailed, discardFailed } from '../lib/sync.js'
 import Icon from './Icon.jsx'
 import { ExpiryBell, ExpiryBanner } from './ExpiryBell.jsx'
+import { ShiftChip } from './ShiftPanel.jsx'
 import { api } from '../lib/api.js'
 
 const NAV = [
@@ -12,6 +13,8 @@ const NAV = [
   { to: '/products', label: 'Products', icon: 'leaf', perm: ['products.view', 'products.manage'] },
   { to: '/inventory', label: 'Inventory', icon: 'boxes', perm: ['inventory.view'] },
   { to: '/dashboard', label: 'Dashboard', icon: 'chart', perm: ['reports.view'] },
+  { to: '/sales', label: 'Sales', icon: 'trend', perm: ['sales.view'], group: 'Sales' },
+  { to: '/shifts', label: 'Shifts', icon: 'clock', perm: ['shifts.view', 'shifts.operate'], group: 'Sales' },
   { to: '/finance', label: 'Finance', icon: 'trend', perm: ['finance.view'], group: 'Finance' },
   { to: '/expenses', label: 'Expenses', icon: 'wallet', perm: ['finance.view', 'finance.manage'], group: 'Finance' },
   { to: '/users', label: 'Users', icon: 'users', perm: ['users.view', 'users.manage'], group: 'Admin' },
@@ -102,6 +105,7 @@ export default function Layout({ children }) {
             </select>
           )}
           <div className="grow" />
+          <ShiftChip />
           {canAny('inventory.view', 'pos.sell') && <ExpiryBell />}
           <SyncBadge />
           <button className="avatar only-mobile" onClick={signOut} title="Sign out" aria-label="Sign out" style={{ border: 0 }}><Icon name="logout" size={16} /></button>
