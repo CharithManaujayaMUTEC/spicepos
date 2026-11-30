@@ -416,3 +416,5 @@ tbody tr { transition: background .12s; } tbody tr:hover { background: #fbf8f0; 
   .filters > select, .filters > .searchbar { flex: 1 1 100%; max-width: none; }
 }
 @media (max-width: 900px) { .page-head > .row > input[type=search] { flex: 1 1 100%; } }
+.drawer-reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+.drawer-reasons .btn { justify-content: center; }

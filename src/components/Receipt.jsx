@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Modal } from './ui.jsx'
 import Icon from './Icon.jsx'
 import { money, fmtQty, fmtDateTime } from '../lib/format.js'
@@ -5,7 +6,8 @@ import { money, fmtQty, fmtDateTime } from '../lib/format.js'
 // Thermal-printer friendly receipt (58/80 mm). Printing uses the browser/OS print
 // dialog, so it works with a Bluetooth printer on Android or a USB printer on Windows.
 // A printer-driven cash drawer (RJ11) opens automatically when the printer prints.
-export default function Receipt({ order, branch, onClose }) {
+export default function Receipt({ order, branch, onClose, onDrawer }) {
+  const [opened, setOpened] = useState(false)
   return (
     <Modal title={order.title || 'Receipt'} onClose={onClose}>
       <div className="receipt-print">
@@ -40,6 +42,7 @@ export default function Receipt({ order, branch, onClose }) {
         <div className="r-center">Thank you! Come again.</div>
       </div>
       <div className="row gap end no-print" style={{ marginTop: 14 }}>
+        {onDrawer && <button className="btn soft" onClick={async () => { await onDrawer(); setOpened(true) }}><Icon name="cash" size={16} /> {opened ? 'Drawer opened' : 'Open cash drawer'}</button>}
         <button className="btn" onClick={onClose}>Close</button>
         <button className="btn primary" onClick={() => window.print()}><Icon name="print" size={16} /> Print</button>
       </div>

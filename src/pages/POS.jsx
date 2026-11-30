@@ -6,7 +6,8 @@ import { enqueue, useSyncState, logEvent } from '../lib/sync.js'
 import { useExpiry } from '../lib/expiry.js'
 import { localAmend } from '../lib/orderLocal.js'
 import { useMyShift, activeShiftId } from '../lib/shift.js'
-import { ShiftPanel, DrawerDialog } from '../components/ShiftPanel.jsx'
+import { ShiftPanel } from '../components/ShiftPanel.jsx'
+import { cashOp, kickDrawer } from '../lib/shift.js'
 import { useAuth } from '../lib/auth.jsx'
 import { money, fmtQty, round2, receiptNo } from '../lib/format.js'
 import { Modal, Field, Banner } from '../components/ui.jsx'
@@ -102,7 +103,6 @@ export default function POS() {
   const [heldOpen, setHeldOpen] = useState(false)
   const { shift, required: shiftRequired, loading: shiftLoading } = useMyShift()
   const [shiftOpen, setShiftOpen] = useState(false)
-  const [drawerOpen, setDrawerOpen] = useState(false)
   // Users who run shifts can only sell while their shift is running (not before opening, not on a break).
   const locked = shiftRequired && !shiftLoading && (!shift || shift.status !== 'open')
   const [notice, setNotice] = useState('')
@@ -314,7 +314,6 @@ export default function POS() {
           <input ref={searchRef} autoFocus className="search" placeholder="Search name, code or scan a barcode…"
             value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchEnter} />
           <span className="scan-hint"><Icon name="barcode" size={14} /> Scanner ready</span>
-          {can('shifts.operate') && <button className="btn sm" onClick={() => setDrawerOpen(true)} title="Open the cash drawer (no sale)"><Icon name="cash" size={15} /> Drawer</button>}
         </div>
         <div className="cats">
           <button className={`cat ${cat === 'all' ? 'active' : ''}`} onClick={() => setCat('all')}>
@@ -430,9 +429,12 @@ export default function POS() {
       )}
 
       {picker && <QtyPicker product={picker} onClose={() => setPicker(null)} onAdd={(qty) => { addQty(picker, qty); setPicker(null); searchRef.current?.focus() }} />}
-      {receipt && <Receipt order={receipt} branch={branch} onClose={() => { const wasAmend = receipt.__amend; setReceipt(null); if (wasAmend) navigate('/orders') }} />}
+      {receipt && <Receipt order={receipt} branch={branch} onDrawer={can('shifts.operate') ? async () => {
+        const reason = `Change for ${receipt.receipt_no}`
+        await cashOp(branchId, shift?.id, 'drawer', null, reason)
+        kickDrawer({ branchName: branch?.name, who: user.fullName, reason })
+      } : null} onClose={() => { const wasAmend = receipt.__amend; setReceipt(null); if (wasAmend) navigate('/orders') }} />}
       {shiftOpen && <ShiftPanel onClose={() => setShiftOpen(false)} />}
-      {drawerOpen && <DrawerDialog onClose={() => setDrawerOpen(false)} />}
       {holdOpen && <HoldDialog count={cart.length} onClose={() => setHoldOpen(false)} onHold={holdCurrent} />}
       {heldOpen && <HeldList held={held} onClose={() => setHeldOpen(false)} onResume={resume} onDelete={dropHeld} />}
     </div>

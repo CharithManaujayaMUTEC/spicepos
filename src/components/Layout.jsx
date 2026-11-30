@@ -9,6 +9,7 @@ import { api } from '../lib/api.js'
 
 const NAV = [
   { to: '/pos', label: 'POS', icon: 'cart', perm: ['pos.sell'] },
+  { to: '/drawer', label: 'Drawer', icon: 'cash', perm: ['shifts.operate'] },
   { to: '/orders', label: 'Orders', icon: 'receipt', perm: ['orders.view', 'orders.view_all'] },
   { to: '/products', label: 'Products', icon: 'leaf', perm: ['products.view', 'products.manage'] },
   { to: '/inventory', label: 'Inventory', icon: 'boxes', perm: ['inventory.view'] },

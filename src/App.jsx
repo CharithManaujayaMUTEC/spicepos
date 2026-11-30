@@ -15,6 +15,7 @@ import Dashboard from './pages/Dashboard.jsx'
 import Finance from './pages/Finance.jsx'
 import Expenses from './pages/Expenses.jsx'
 import Logs from './pages/Logs.jsx'
+import Drawer from './pages/Drawer.jsx'
 import Sales from './pages/Sales.jsx'
 import Shifts from './pages/Shifts.jsx'
 
@@ -52,6 +53,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/pos" element={<Guard perm="pos.sell"><POS /></Guard>} />
+        <Route path="/drawer" element={<Guard perm="shifts.operate"><Drawer /></Guard>} />
         <Route path="/orders" element={<Guard perm={['orders.view', 'orders.view_all']}><Orders /></Guard>} />
         <Route path="/products" element={<Guard perm={['products.view', 'products.manage']}><Products /></Guard>} />
         <Route path="/inventory" element={<Guard perm="inventory.view"><Inventory /></Guard>} />
