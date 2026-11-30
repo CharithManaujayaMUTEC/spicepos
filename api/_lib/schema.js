@@ -12,8 +12,8 @@ export const COLUMN_MIGRATIONS = [
   ['products', 'image', 'ALTER TABLE products ADD COLUMN image MEDIUMTEXT NULL AFTER reorder_level'],
   // Cost of the product at the moment of sale, so profit stays correct after later cost changes.
   // Shifts: every sale / refund is tied to the cashier shift it happened in.
-  ['orders', 'shift_id', 'ALTER TABLE orders ADD COLUMN shift_id CHAR(36) NULL, ADD INDEX orders_shift_idx (shift_id)'],
-  ['order_events', 'shift_id', 'ALTER TABLE order_events ADD COLUMN shift_id CHAR(36) NULL, ADD INDEX order_events_shift_idx (shift_id)'],
+  ['orders', 'shift_id', 'ALTER TABLE orders ADD COLUMN shift_id CHAR(36) NULL;; ALTER TABLE orders ADD INDEX orders_shift_idx (shift_id)'],
+  ['order_events', 'shift_id', 'ALTER TABLE order_events ADD COLUMN shift_id CHAR(36) NULL;; ALTER TABLE order_events ADD INDEX order_events_shift_idx (shift_id)'],
   ['order_items', 'unit_cost', 'ALTER TABLE order_items ADD COLUMN unit_cost DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER unit_price'],
 ]
 

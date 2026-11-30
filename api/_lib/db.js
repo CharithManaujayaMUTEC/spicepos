@@ -94,7 +94,7 @@ export function ensureSchema() {
         const r = await query(
           `SELECT 1 FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = $1 AND column_name = $2`, [table, column])
-        if (!r.rows.length) await query(ddl)
+        if (!r.rows.length) for (const s of ddl.split(';;')) await query(s) // ';;' separates steps (TiDB cannot add a column and an index on it in one ALTER)
       }
     })().catch((e) => {
       schemaReady = null
